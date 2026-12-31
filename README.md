@@ -1,77 +1,144 @@
 # spell_splitter
 
-Turns glued domain/keyword "spells" (`newyork`, `ku-ra`, `yourbis`, `0-apr-credit-card`)
-into the human-spellable word forms they stand for, using word-frequency
-models:
+**English** | [Русский](README.ru.md)
 
-```text
-$ echo -e "newyork\nku-ra" | go run . run -in - -max_variants 4
-newyork        newyork       asis
-newyork        new york      split
-newyork        new yor k     split
-newyork        ne w york     split
-ku-ra          ku-ra         asis
-ku-ra          kura          sep
-ku-ra          kur a         split
-ku-ra          ku ra         sep
-```
+[![CI](https://github.com/hzcht/word_splitter/actions/workflows/ci.yml/badge.svg)](https://github.com/hzcht/word_splitter/actions/workflows/ci.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/hzcht/word_splitter.svg)](https://pkg.go.dev/github.com/hzcht/word_splitter)
+[![Go Report Card](https://goreportcard.com/badge/github.com/hzcht/word_splitter)](https://goreportcard.com/report/github.com/hzcht/word_splitter)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-The replacement for the legacy Linux/aspell pipeline in `old/` (see
-[Legacy pipeline](#legacy-pipeline-old)). Pure Go, standard library only,
-runs on Windows, macOS and Linux.
+**Pure-Go spell splitter that turns `newyork`, `ku-ra` and `0-apr-credit-card`
+into ranked, human-readable word forms.**
 
-## Build and test
+It is built for domain names, keyword lists, log columns and any other place
+where separators were dropped or replaced. No cgo, no external services and no
+runtime dependencies: one static binary plus a compact word/bigram model.
+
+## Why spell_splitter
+
+- **Readable output, not every possible cut.** A unigram + bigram model is
+  combined with a word-boundary penalty and a short-word penalty, so
+  `newyork` ranks `new york` first and `yourbis` prefers `your bis` over
+  `your b is`.
+- **Separator-aware.** `0-apr-credit-card` is tried both glued and exploded;
+  `ku-ra` yields `kura` and `ku ra` as separate candidates.
+- **Partial splits for unknown domains.** When a token is not fully covered by
+  the dictionary, one unknown run is allowed around known words
+  (`zumglass` → `zum glass`).
+- **Deterministic and inspectable.** `-score` emits a quality score and a
+  per-line softmax confidence; `-rank quality` orders alternatives best first.
+- **Fast enough for lists.** A worker pool keeps input order, and a binary
+  cache avoids re-parsing the shipped models on every start.
+- **Ships its toolchain.** `makedict` and `makebigrams` merge and filter
+  counts; `tools/fetchdicts` downloads, romanizes and scales new languages.
+
+## Install
+
+### Prebuilt binary
+
+Download the archive for your platform from
+[Releases](https://github.com/hzcht/word_splitter/releases), extract it and
+put `spell_splitter` on your `PATH`. Archives are published for Windows,
+Linux and macOS on amd64 and arm64 and include the `dicts/` directory. If
+`dicts/` is not in the current directory, `run` looks for it next to the
+executable.
+
+### Build from source
+
+Requires Go 1.21 or newer; release builds use the patched Go 1.27.5 toolchain
+(declared by `toolchain` in `go.mod`).
 
 ```sh
-go build -o spell_splitter .
-go test ./...
-go vet ./...
-gofmt -l .            # must print nothing outside old/
+go build -trimpath -o spell_splitter .
+```
+
+`go install` works too, but names the binary after the module directory:
+
+```sh
+go install github.com/hzcht/word_splitter@latest   # installs as word_splitter
+```
+
+The shipped models in `dicts/` are loaded relative to the working directory by
+default; pass `-dicts /path/to/dicts` when the binary lives elsewhere.
+
+## Quick start
+
+```sh
+printf 'newyork\nku-ra\n0-apr-credit-card\nyourbis\n' > spells.txt
+spell_splitter run -in spells.txt -out spells.tsv \
+  -max_variants 4 -score -rank quality
+```
+
+Real output from the shipped model:
+
+```text
+newyork            new york             split  -11.618  0.8996
+newyork            newyork              asis   -13.810  0.1004
+ku-ra              ku-ra                asis   -15.327  0.5000
+ku-ra              kura                 sep    -15.327  0.5000
+0-apr-credit-card  0 apr credit card    split  -18.847  1.0000
+0-apr-credit-card  0-apr-credit-card    asis   -64.472  0.0000
+yourbis            your bis             split  -19.293  0.8956
+yourbis            you rbis             split  -21.481  0.1005
+yourbis            your b is            split  -24.718  0.0039
+yourbis            yourbis              asis   -32.236  0.0000
+```
+
+Run it from stdin without a file:
+
+```sh
+printf 'irisprint\ndubai-tour\n' | spell_splitter run -in -
 ```
 
 ## Commands
 
 | Command | Purpose |
 | --- | --- |
-| `run` | split spells into word forms (the default command; a leading `-` flag also dispatches to `run`) |
-| `makedict` | build a `word [count]` dictionary from word lists |
-| `makebigrams` | build a `w1<TAB>w2<TAB>count` dictionary from word-pair lists |
+| `run` | split spells into word forms (default when the first argument is a flag) |
+| `makedict` | merge `word [count]` word lists into one dictionary |
+| `makebigrams` | merge `w1 w2 count` pair lists into one bigram model |
+| `version` | print the build version (`spell_splitter version`) |
+| `help` | print the command summary |
 
-Run `go run . help` for the same summary the binary prints.
-
-### run
+### `run`
 
 ```sh
 spell_splitter run -in spells.txt -out spells.tsv
 ```
 
-`-in` is required (`-` reads stdin), `-out` writes to stdout by default.
+`-in` is required (`-` reads stdin). Output goes to stdout unless `-out` is
+given.
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `-in` | – | input file, one spell per column (`-` for stdin) |
+| `-in` | – | input file with spells (`-` for stdin, required) |
 | `-out` | stdout | output file |
 | `-dicts` | `dicts` | dictionary directory |
 | `-col` | `1` | 1-based input column holding the spell |
-| `-max_variants` | `8` | max output rows per input line, including the `asis` row |
+| `-max_variants` | `8` | max rows per input line, including the `asis` row |
 | `-max_forms` | `8` | max separator forms per input line |
 | `-max_token` | `8` | max candidate splits per token |
 | `-max_nodes` | `20000` | max search steps per token |
-| `-max_unknown` | `12` | max runes of an unknown run inside a token |
+| `-max_unknown` | `12` | max runes in an unknown run inside a token |
 | `-max_token_len` | `64` | tokens longer than this are never split |
 | `-max_words` | `6` | max words in one candidate |
 | `-word_penalty` | `1.5` | score penalty per extra word boundary |
-| `-short_word_penalty` | `2.0` | score penalty per missing letter of a non-numeric word shorter than 3 |
-| `-min_gain` | `0` | drop candidates scoring less than the best unsplit form plus this |
+| `-short_word_penalty` | `2.0` | penalty per missing letter of a non-numeric word shorter than 3 |
+| `-min_gain` | `0` | drop candidates below the best unsplit form plus this |
 | `-window` | `6.0` | drop candidates more than this below the best candidate |
-| `-bigram_backoff` | `unigram` | unseen bigrams: `unigram` (number) or `legacy` (interpolate with K=5) |
-| `-score` | `false` | append quality and confidence columns |
+| `-bigram_backoff` | `unigram` | unseen bigrams: `unigram` or `legacy` |
+| `-score` | `false` | append `quality` and `confidence` columns |
 | `-rank` | `asis` | row order: `asis` (input order) or `quality` (best first) |
 | `-no_asis` | `false` | omit the `asis` row |
-| `-min_word` | `1` | shortest dictionary word considered (raise it to drop single-letter noise) |
+| `-min_word` | `1` | shortest dictionary word considered |
 | `-max_len` | `40` | longest dictionary word considered |
 | `-min_count` | `1` | drop dictionary words rarer than this |
 | `-workers` | `NumCPU` | parallel workers |
+
+`-max_variants` includes the `asis` row; with `-no_asis` all slots are
+available to split candidates. `-min_gain` is measured against the best
+unsplit reading of the input (the line itself or its glued form).
+`-window` is measured against the best surviving candidate.
 
 ### Output format
 
@@ -81,31 +148,42 @@ Tab-separated, one row per candidate spelling:
 input<TAB>spell<TAB>source
 ```
 
-With `-score`, two more columns are appended:
+With `-score`:
 
 ```text
 input<TAB>spell<TAB>source<TAB>quality<TAB>confidence
 ```
 
-`quality` is the candidate score (3 decimals); `confidence` is a softmax over
-the qualities of the rows for that input line (4 decimals). It is relative to
-the alternatives on that line, not a calibrated probability.
-
 | `source` | Meaning |
 | --- | --- |
-| `asis` | the input as it came in (always the first row) |
-| `sep` | separators normalized only — no token was split |
+| `asis` | the input as it came in |
+| `sep` | separators normalized only; no token was split |
 | `split` | tokens were split and every resulting word is in the dictionary |
 | `partial` | tokens were split and at least one resulting word is unknown |
 
-Every input line contributes exactly one `asis` row unless `-no_asis` is set,
-so an output with fewer `asis` rows than input lines means some lines were
-skipped (reported on stderr as `N lines skipped` — a line is skipped when
-`-col` does not exist or the column is blank).
+Every input line contributes one `asis` row unless `-no_asis` is set. A line
+is skipped and reported on stderr when `-col` does not exist or that column
+is blank. The `asis` row is normally first; `-rank quality` sorts every row
+of a line by descending `quality`, then by fewer words, a longer shortest word
+and lexicographic order.
 
-Rows stay in input order. `-rank quality` sorts the rows of each line by
-descending `quality` (then fewer words, longer shortest word, lexicographic),
-and `-window` / `-min_gain` filter weak alternatives before the cap is applied.
+`quality` is the model score (3 decimals). `confidence` is a softmax over the
+qualities of the rows emitted for that input line (4 decimals). It is relative
+to the alternatives on that line, not a calibrated probability. For the
+`asis` row the quality is the best unsplit baseline, not a penalty for the
+literal separator characters.
+
+### Dictionary commands
+
+```sh
+spell_splitter makedict   -out dicts/en.txt     -src words.txt -src more.txt
+spell_splitter makebigrams -out dicts/en.bigrams -src pairs.txt -min_count 3
+```
+
+Both commands merge counts **before** filtering, sort their output and write
+through a unique temporary file that is renamed into place only on success.
+They refuse to write an empty result. Run `spell_splitter help` for the
+short usage.
 
 ## Dictionaries
 
@@ -113,194 +191,114 @@ Models live in one directory (`dicts/` by default):
 
 | Pattern | Format |
 | --- | --- |
-| `*.txt` | `word [count]`, one per line; the count field may be absent (`1`) and may come first when the word field is not numeric (`12 word`); with two numeric fields the first one is the word (`1<TAB>70533` = digit token, count 70533) |
+| `*.txt` | `word [count]`, one per line; count defaults to `1`; `count word` is accepted when the first field is numeric and the second is not; with two numeric fields the first is the word (`1<TAB>70533` is the digit token `1` with count `70533`) |
 | `*.bigrams` | `w1<TAB>w2<TAB>count`; also accepts `w1 w2 count`, `count w1 w2` and `w1 w2` (count `1`) |
 
-Rules applied at load time:
+Loading rules:
 
-- Words are folded to lowercase with Latin diacritics mapped to ASCII
-  (`Zürich` → `zurich`, `naïve` → `naive`); non-Latin scripts are kept as-is
-  but are never splittable.
-- Only `[a-z0-9]` words take part in splitting; anything else is ignored.
-- All `*.txt` files are **merged before** `min_count` filtering, so a word
-  spread over several sources survives when the summed count does. That is
-  why the vocabulary deliberately mixes languages: a spell may combine words
-  from different files.
-- All `*.bigrams` files are merged the same way (counts summed), then
-  filtered by `-min_count` / `-max_len`.
-- `LoadBigrams` returns `nil` when the directory has no `*.bigrams` file;
-  scoring then falls back to unigrams only.
+- Words are folded to lowercase and Latin diacritics are mapped to ASCII
+  (`Zürich` → `zurich`, `naïve` → `naive`). Non-Latin scripts are kept in the
+  input but are never splittable.
+- Only `[a-z0-9]` words take part in splitting; everything else is dropped.
+- All `*.txt` files are merged before `-min_count` filtering, so a word
+  spread over several sources survives when its summed count does.
+- All `*.bigrams` files are merged the same way, then filtered by
+  `-min_count` and `-max_len`.
+- If a directory has no `*.bigrams` file, scoring falls back to unigrams.
 
 ### Shipped models
 
 | File | Contents |
 | --- | --- |
-| `dicts/en.txt` | 559 936 Latin-script words (English plus other Latin-script languages), folded to ASCII |
-| `dicts/en.bigrams` | 1 105 638 word pairs |
+| `dicts/en.txt` | 559,936 Latin-script words (English plus other Latin-script languages), folded to ASCII |
+| `dicts/en.bigrams` | 1,105,638 word pairs |
 
-The vocabulary deliberately mixes languages, so a spell may combine words from
-different files.
-
-### Supported scripts
-
-| Script | How it is handled |
-| --- | --- |
-| Latin, with diacritics | folded to ASCII automatically (`Zürich` → `zurich`, `naïve` → `naive`) |
-| Cyrillic, Greek | load after romanization, e.g. `tools/fetchdicts -romanize cyrillic` |
-| Arabic, Hebrew, CJK, … | not built in; transliterate to `[a-z0-9]` before adding |
-
-A source may contain non-Latin runes, but the loader drops them: only
-`[a-z0-9]` words take part in splitting (`text.IsSplittable`). Dictionaries for
-non-Latin languages must therefore be romanized first — the loader never
-segments other scripts, and input spells are folded the same way.
+The vocabulary deliberately mixes languages. A spell may combine words from
+different sources; that is a feature for international domain data, but it
+means a candidate can be grammatical in one language and odd in another.
 
 ### Warm cache
 
-The loaders keep a binary cache next to the sources — `.words.cache` and
-`.bigrams.cache` in the model directory (~30 MB for the shipped pair). A warm
-start reads it instead of re-parsing the text files. The cache records a
-fingerprint of every source file (name, size, mtime), the loader parameters
-and a CRC32 of the payload, so editing a source, changing a flag, a corrupted
-file or a format bump all fall back to the text parse and rewrite the cache.
-Writes are best-effort: a read-only directory simply never gets a cache.
-Delete the cache files to force a cold rebuild.
+The loaders write `.words.cache` and `.bigrams.cache` next to the sources.
+A warm start reads them instead of parsing the text files. The cache records
+a fingerprint of every source file (name, size, mtime), the loader parameters
+and a CRC32 of the payload; a changed source, changed flag, corrupted file or
+format version falls back to the text parse and rewrites the cache. Writes are
+best-effort: a read-only directory simply never gets a cache. Delete both
+files to force a cold rebuild.
 
-### Building dictionaries
+### Adding a language
 
-```sh
-go run . makedict -out dicts/en.txt -src words.txt -src more_words.txt
-go run . makebigrams -out dicts/en.bigrams -src pairs.txt -min_count 3
-```
-
-Both builders write through `path + ".tmp"` and rename on success, so a
-failed run never clobbers an existing dictionary, and they refuse to write an
-empty result.
-
-To rebuild the shipped dictionaries:
-
-```sh
-go run . makedict -out dicts/en.txt -src old/un1 -src old/w -src old/corpus.txt
-go run . makebigrams -out dicts/en.bigrams -src old/en.bigrams.v1 -src old/1.txt -src old/w3.txt -min_count 3
-```
-
-`old/en.bigrams.v1` is the pre-extension bigram snapshot: it holds the 24
-hand-cleaned pairs from the lost `old/bk/bigrams.go` extraction, which a
-plain `-src old/bg1` rebuild would drop (and gain three typo variants
-instead). Do not feed the current `dicts/en.bigrams` back as a source —
-merging sums counts, so a rerun would double every pair. Never pass
-`old/1.txt` and `old/w2_.txt` together — they are the same data.
-`ParseWordCount` reads `word<TAB>count` lines word-first, so digit
-tokens like `1<TAB>70533` keep their real counts (an older "first integer is
-the count" rule summed 6509 numeric-token corpus lines into wrapped-int64
-garbage).
-
-### Adding another language
-
-`tools/fetchdicts` downloads public word-frequency lists, transliterates
-non-Latin scripts to ASCII and calibrates counts, then writes a ready
-`dicts/<lang>.txt` (and, from a corpus, `dicts/<lang>.bigrams`):
+`tools/fetchdicts` downloads public frequency lists, romanizes non-Latin
+scripts and calibrates counts:
 
 ```sh
 go run ./tools/fetchdicts -lang ru -romanize cyrillic \
-    -url https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018/ru/ru_50k.txt \
-    -min_count 2 -scale_total 12000000 -out dicts/ru.txt
-```
+  -url https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018/ru/ru_50k.txt \
+  -min_count 2 -scale_total 12000000 -out dicts/ru.txt
 
-`-scale_total` rescales the new file's counts so its mass matches a target.
-Because every `*.txt` count is summed into one total, an unscaled source with
-large raw counts would swamp the existing English model; a good starting point
-is to give each language a mass comparable to (or a fraction of) the English
-file's total. The loader prints `N words` on start — watch it move.
-
-For a Latin-script language, drop `-romanize`; diacritics are folded for you:
-
-```sh
-go run ./tools/fetchdicts -lang de \
-    -url https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018/de/de_50k.txt \
-    -scale_total 12000000 -out dicts/de.txt
-```
-
-For bigrams, pass a sentence corpus (one sentence per line):
-
-```sh
 go run ./tools/fetchdicts -lang ru -romanize cyrillic \
-    -corpus ru.sentences.txt -min_bigram_count 3
+  -corpus ru.sentences.txt -min_bigram_count 3
 ```
 
-Where to get the data (FrequencyWords, wordfreq, Leipzig, SUBTLEX, Google
-Books Ngram, OPUS, Tatoeba, Wikipedia, OSCAR, …), which transliteration tools
-exist, and which licenses apply is catalogued in
+`-scale_total` matters: every `*.txt` count is summed into one total, so an
+unscaled source with large raw counts would drown the existing model. For a
+Latin-script language omit `-romanize`; diacritics are folded automatically.
+Dataset suggestions, transliteration tools and licenses are catalogued in
 [SOURCES.md](SOURCES.md).
 
-### Sources and attribution
+### Rebuilding the shipped models
 
-The shipped models are derived from external frequency data. See
-[SOURCES.md](SOURCES.md) for the dataset list and the CC-BY-SA / attribution
-obligations that apply when a derived `dicts/` is redistributed; keep a NOTICE
-file next to `dicts/` when you add a source.
+The original frequency lists used to build the shipped models are not
+redistributed with the repository; only the merged `dicts/en.txt` and
+`dicts/en.bigrams` are shipped. To rebuild from your own lists, pass every
+source with `-src`; counts are summed before filtering. Do not feed the current
+`dicts/en.bigrams` back as a source — counts are summed, so every pair would
+double.
 
 ## How it works
 
-For each input line:
+For every input line:
 
-1. **Column selection.** The line is split on tabs and the `-col`-th field is
-   trimmed; other columns are not part of the output.
-2. **Separator forms** (`internal/segment/forms.go`). A *separator run* is any
-   maximal run of runes that is not a letter, digit or combining mark
-   (`-`, `_`, `.`, spaces, …). Every run is either replaced by a space or
-   dropped, producing the cross-product of "keep" vs "drop". This is
-   exhaustive for up to 4 runs; above that only the fully exploded form, the
-   glued form and the single-removal forms are kept. The fully exploded form
-   always comes first and the list is capped by `-max_forms`. A spell without
-   separators yields no forms, so the line itself is used as its only form.
-3. **Token segmentation** (`internal/segment/segment.go`). Each token is
-   folded, then split into words:
-   - a *whole-token* candidate is always kept (never marked as `split`);
-   - tokens longer than `-max_token_len`, or containing non `[a-z0-9]`
-     runes, are not split at all;
-   - `enumDict` enumerates the best dictionary-only segmentations, pruning
-     branches that cannot reach the current k-th best score and spending at
-     most `-max_nodes` steps. Its unigram bound is no longer admissible once
-bigram scores replace unigram scores, so it over-generates four times the
-candidate count before the final re-score;
-   - when that yields fewer candidates, `partialPaths`
-     adds segmentations carrying exactly one unknown run of at most
-     `-max_unknown` runes, with dictionary words on both sides (this is what
-     produces `partial` rows such as `0 apr credit card`);
-    - candidates longer than `-max_words` are discarded and the rest are
-      ranked by score, then fewer words, longer shortest word, lexicographic.
-4. **Combination and filtering.** Per-token candidates are combined best-first
-   by their additive scores, then every combination is re-scored as a whole
-   line so that bigrams spanning token boundaries count. The combination's
-   `split` flag is recomputed from the candidates actually chosen — inheriting
-   it from the heap parent mislabelled whole glued tokens as `split`. Candidates
-   below `best unsplit form + -min_gain` or more than `-window` below the best
-   candidate are dropped; survivors are de-duplicated, capped by
-   `-max_variants` and ordered by `-rank`.
+1. **Select the column.** The line is split on tabs and the `-col`-th field is
+   trimmed.
+2. **Normalize separators.** A separator run is any maximal run of runes that
+   is not a letter, digit or combining mark. Every run is replaced by a space
+   or dropped. Up to four runs use the full cross-product; more use the fully
+   exploded form, the glued form and single-removal forms, capped by
+   `-max_forms`.
+3. **Segment each token.** A token is folded and searched for dictionary
+   words. A whole-token candidate is always kept. The search enumerates the
+   best dictionary-only paths with a unigram bound, over-generates four times
+   the requested candidates (the bound is not admissible once bigram scores
+   re-rank paths), and adds partial paths with one unknown run when needed.
+4. **Combine and re-score.** Per-token candidates are combined best-first,
+   then every combination is re-scored as a whole line so bigrams across
+   token boundaries count. The `split` flag is recomputed from the selected
+   candidates, not inherited from a heap parent.
+5. **Filter and rank.** Candidates must beat the best unsplit baseline plus
+   `-min_gain` and stay within `-window` of the best candidate. Duplicates are
+   removed, the result is capped by `-max_variants` and ordered by `-rank`.
 
 ### Scoring
 
 ```text
-score(w0..wn) = log P(w0) + Σ log P(wi | wi-1)
-              - WordPenalty * (n - 1)
-              - Σ shortPenalty(wi)
+quality(w0..wn) = log P(w0) + Σ log P(wi | wi-1)
+                  - word_penalty * (n - 1)
+                  - Σ short_penalty(wi)
 ```
 
-- `P(w) = (c(w) + 1) / (N + 1)` with `c(w)` the corpus count and `N` the sum
-  of all counts.
-- For a pair present in the model, `P(wi | wi-1) = (c(wi-1, wi) + K·P(wi)) /
-  (c(wi-1) + K)` with `K = 5`. A pair absent from the model falls back to
-  `P(wi)` — the `-bigram_backoff unigram` default; `-bigram_backoff legacy`
-  interpolates unseen pairs too, which penalises frequent left words heavily.
-- A word missing from the dictionary scores `UnknownPerRune` per rune with
-  `UnknownPerRune = ln(0.01)`, and is never charged a unigram on top of that.
-- `WordPenalty` (`-word_penalty`, default 1.5) is charged per word boundary,
-  so a split has to earn its extra words.
-- `shortPenalty(w) = (3 - len(w)) * -short_word_penalty` for non-numeric words
-  shorter than 3 (default 2.0); digit tokens are exempt.
-
-This keeps whole-token, all-dictionary and mixed candidates comparable on one
-scale.
+- `P(w) = (c(w) + 1) / (N + 1)`, where `c(w)` is the corpus count and `N` is
+  the sum of all counts.
+- For a pair present in the model,
+  `P(wi | wi-1) = (c(wi-1, wi) + K·P(wi)) / (c(wi-1) + K)` with `K = 5`.
+  An absent pair falls back to `P(wi)` under the default
+  `-bigram_backoff unigram`. The `legacy` mode interpolates unseen pairs too,
+  which heavily penalizes frequent left words and is kept only for comparison.
+- A word missing from the dictionary scores `UnknownPerRune * runes`, with
+  `UnknownPerRune = ln(0.01)`.
+- `short_penalty(w) = (3 - len(w)) * short_word_penalty` for non-numeric words
+  shorter than 3; digit tokens are exempt.
 
 ### Guardrails
 
@@ -308,105 +306,110 @@ scale.
 | --- | --- | --- |
 | token length | `-max_token_len` | prevents exponential search on long glued strings |
 | candidates per token | `-max_token` | bounds the per-token candidate list |
-| search steps per token | `-max_nodes` | hard budget for `enumDict` |
-| unknown run length | `-max_unknown` | bounds the single unknown run in partial paths |
+| search steps per token | `-max_nodes` | hard budget for dictionary search |
+| unknown run length | `-max_unknown` | bounds the unknown run in partial paths |
 | words per candidate | `-max_words` | bounds candidate word count |
 | forms per line | `-max_forms` | bounds the separator cross-product |
 | score gap | `-window`, `-min_gain` | drops weak alternatives before the cap |
 | rows per line | `-max_variants` | bounds the output |
 
-`run` streams input through a worker pool but writes output in input order, so
-the TSV is deterministic for a given input, dictionary and flag set.
+`run` streams input through a worker pool but writes output in input order,
+so the TSV is deterministic for a given input, dictionary and flag set.
 
 ## Performance
 
-Measured on an Intel Xeon E5-2630 @ 2.30 GHz (Windows, go 1.27) with the
-shipped `dicts/` (559 936 words, 1 105 638 bigrams) and `old/list.40k`
-(40 000 spells). Figures predate the quality pass in [Unreleased]; re-run the
-benchmarks for current numbers:
+Measured on an Intel Xeon E5-2630 @ 2.30 GHz, Windows, Go 1.27.5, with the
+shipped `dicts/` and `testdata/list.full` (2000-line benchmark sample):
 
-| Step | Time |
+| Workload | Result |
 | --- | --- |
-| startup, warm dictionary cache | ~0.6 s |
-| startup, cold text parse (first run, builds the cache) | ~2.0 s |
-| 40 000 lines → 382 501 rows, whole process (warm) | ~1.8 s (~22 k lines/s, ~212 k rows/s) |
-| single-threaded `processLine` (2000-line `old/list.full` sample) | ~75 µs/line (~20 KB, ~171 allocations) |
-| …of which pure token segmentation | ~16 µs/line |
+| warm startup on an empty input | ~0.48 s |
+| 40,000 lines with default flags → 93,354 rows | ~2.5 s (warm cache) |
+| `BenchmarkProcessLine` | ~151 µs/line, ~46.9 KB/line, ~354 allocs/line |
+| `BenchmarkSegmentOnly` | ~39 µs/line, ~12.6 KB/line, ~101 allocs/line |
 
-Most of the per-line CPU is the separator cross-product, candidate
-combination and de-duplication rather than the token search itself; the
-allocation rate drives a visible GC share, so `-max_variants` and
-`-max_forms` are the cheapest knobs when throughput matters.
-
-Reproduce with:
+The quality pass deliberately spends more time on candidate generation and
+re-scoring than a unigram-only splitter. `-max_variants`, `-max_forms` and
+`-max_token` are the cheapest knobs when throughput matters. Reproduce with:
 
 ```sh
-go test -bench Benchmark -benchmem ./...
+go test -bench Benchmark -benchmem -run '^$' .
 ```
-
-Both benchmarks load `dicts/` and `old/list.full` and skip when those are
-missing.
 
 ## Development
 
-- Tests live next to each package (`*_test.go`), cover folding, the
-  dictionary loaders (including the merge-before-filter rule), segmentation,
-  separator forms, combination, the `run` pipeline (ordered output, skip
-  counting, write-error propagation) and a golden-hash regression gate over
-  the canonical input list `old/list.full` (80 047 lines → 186 627 rows,
-  SHA-256 `4725dd24…`). They pass on Windows.
-- `internal/segment/forms.go` and `internal/segment/segment.go` are the
-  packages to touch for output-quality changes; `dicts/` and `internal/dict/`
-  for vocabulary/scoring changes.
-- After changing a loader or a parser, run the golden test; if the change is
-  output-affecting, update the expected hash deliberately. When changing how
-  dictionaries are parsed or filtered, also bump `cacheVersion` in
-  `internal/dict/cache.go` — otherwise a warm `.words.cache` would keep
-  serving results from the old semantics:
-
-  ```sh
-  go test -run TestGoldenListFull .
-  # or compare full dumps by hand — the gate uses -max_variants 20,
-   # not the CLI default of 8:
-  go run . run -in old/list.full -max_variants 20 -out out_new.tsv
-  # compare against the previous out.tsv
-  ```
-
-  The gate pins `defaultRunConfig()` in `run_test.go`, not the CLI defaults;
-  keep the two in sync when a run default changes.
-
-## Layout
-
-```text
-main.go          CLI dispatch, usage, flag handling
-run.go           run command: flags, validation, dictionary loading
-pipeline.go      worker pool, ordered writing, skip counting, TSV rendering
-line.go          per-line pipeline: baseline, filtering, ranking, confidence
-dictcmd.go       makedict / makebigrams, atomic dictionary writes
-internal/text    folding and word-rune classification
-internal/dict    unigram/bigram loaders and parsers
-internal/segment token search, separator forms, candidate combination
-dicts/           shipped word and bigram models
-tools/fetchdicts download/transliterate external lists into dicts/
-SOURCES.md       external dataset catalogue and licenses
-bench_test.go    end-to-end benchmarks
+```sh
+gofumpt -l .              # must print nothing
+go vet ./...
+go test ./... -count=1
+go test -race ./...
+go test -coverprofile=coverage.out ./...
+go tool cover -func=coverage.out
+golangci-lint run
+govulncheck ./...
+gosec ./...
+go mod verify
 ```
 
-## Legacy pipeline (`old/`)
+Coverage is kept at or above 80 % for application packages and at or above
+90 % for the dictionary-data package; the CI workflow runs formatting, vet,
+race tests, coverage, `govulncheck` and `gosec`, and uploads `coverage.out`.
+The golden regression gate is:
 
-`old/` is the previous iteration and is kept as a reference only:
+```sh
+go test -run TestGoldenListFull .
+```
 
-- separate nested module (`module spell`, go 1.21) — `cd old` before any Go
-  command; excluded from the root module's `./...` patterns;
-- does not build here: `github.com/trustmaster/go-aspell` is cgo with
-  Linux-only build constraints;
-- `old/main.go` writes TSV from four engines (ngram, Norvig/viterbi,
-  aspell suggestions, language tags) with `-in_file` / `-out_file`;
-- `old/spell` is a prebuilt Linux x86-64 ELF and will not run on Windows;
-- its output files are opened with `O_APPEND` and never truncated, and ~400
-  goroutines append concurrently — rerunning against an existing output
-  duplicates and interleaves rows, so use a fresh filename or delete first.
+It runs the whole pipeline over `testdata/list.full` with `defaultRunConfig()`
+(`-max_variants 20`, not the CLI default of 8) and compares the SHA-256 of the
+TSV. An output-affecting change must update the hash deliberately and explain
+why in the test comment. When dictionary parsing, folding or filtering
+changes, bump `cacheVersion` in `internal/dict/cache.go`; warm caches otherwise
+keep the old semantics.
 
-Some scripts and generated artifacts in `old/` have destructive side effects —
-live database inserts, `dig` queries, append-only outputs — and must not be run
-casually; `process.sh`, `digg.sh` and the Ruby helpers are reference-only.
+The repository uses [Conventional Commits](https://www.conventionalcommits.org/)
+and [Semantic Versioning](https://semver.org/). Releases are tagged `vX.Y.Z`
+and their binaries are built with:
+
+```sh
+go build -trimpath -ldflags "-s -w -X main.version=vX.Y.Z" -o spell_splitter .
+```
+
+### Layout
+
+```text
+main.go                 CLI dispatch, usage, version
+run.go                  `run` flags and validation
+pipeline.go             worker pool, ordered writer, TSV rendering
+line.go                 per-line baseline, filtering, ranking, confidence
+dictcmd.go              makedict / makebigrams
+internal/text           folding, rune classes, Glue
+internal/dict           unigram/bigram models, parsers, cache
+internal/segment        options, candidate ranking, search, combined output
+internal/fileutil       shared line scanning and atomic writes
+tools/fetchdicts        download / transliterate / scale external sources
+dicts/                  shipped word and bigram models
+SOURCES.md              external dataset catalogue and licenses
+```
+
+An earlier Linux/aspell prototype is not part of this repository and is not
+needed to build or run `spell_splitter`.
+
+## Contributing
+
+Issues and pull requests are welcome. Keep changes focused, add or update a
+test for every behavior change, and run the development commands above before
+opening a PR. By contributing you agree that your changes are licensed under
+the MIT license.
+
+If you use the project and want to support its development, star the
+repository and share the domains or spell patterns where the ranking can be
+improved.
+
+## License and attribution
+
+The code is released under the [MIT License](LICENSE). The shipped word and
+bigram models are derived from external frequency data; see
+[SOURCES.md](SOURCES.md) for datasets, attribution requirements and the
+CC-BY-SA obligations that apply when a derived `dicts/` is redistributed.
+Keep a `NOTICE` file next to `dicts/` when you add a source.

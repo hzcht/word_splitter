@@ -3,12 +3,82 @@
 All notable changes to `spell_splitter` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
-versions follow [Semantic Versioning](https://semver.org/). The repository has
-no version-control history, so milestones are grouped by the date they were
-completed. The legacy `old/` pipeline (Linux/aspell) is a separate module and
-is not tracked here.
+versions follow [Semantic Versioning](https://semver.org/). Historical entries
+mention the local `old/` Linux/aspell reference module and its source lists;
+that directory is gitignored and is not distributed with the repository.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-31
+
+### Added
+
+- MIT license (`LICENSE`).
+- Bilingual documentation: rewritten English `README.md` and Russian
+  `README.ru.md`, with install, usage, scoring, dictionary, performance and
+  development sections.
+- GitHub Actions CI: a Linux/Windows/macOS test matrix plus a quality job for
+  formatting (`gofumpt`), `go vet`, `go test -race` with coverage,
+  `govulncheck`, `gosec` and coverage artifact upload.
+- `CONTRIBUTING.md`, `SECURITY.md`, issue/PR templates and `docs/GITHUB.md`
+  (repository description, topics and awesome-go entry).
+- GoReleaser configuration and tag-triggered release workflow for Linux,
+  macOS and Windows on amd64/arm64, with archives containing the binary and
+  the shipped `dicts/` models.
+- `spell_splitter version` (also `-version` / `--version`), with the build
+  version injected through `-ldflags "-X main.version=vX.Y.Z"`.
+- Release archives for Windows, Linux and macOS on amd64 and arm64.
+
+### Changed
+
+- Module path is `github.com/hzcht/word_splitter`, so the project is
+  importable, installable with `go install` and documented on pkg.go.dev.
+- `go.mod` lowered the language requirement to Go 1.21 and pins
+  `toolchain go1.27.5`, closing the standard-library vulnerabilities reported
+  by `govulncheck` against Go 1.27.0 without excluding older Go users.
+- `run.go` was split into `run.go` (flags/validation), `pipeline.go` (worker
+  pool, ordered writer, TSV rendering) and `line.go` (baseline, filtering,
+  ranking, confidence).
+- `internal/segment/segment.go` was split into `options.go`, `candidate.go`,
+  `segment.go`, `edges.go`, `search.go`, `partial.go` and `combine.go`.
+- `internal/dict/dict.go` was split into `dict.go` (package docs and
+  `ScanBuffer`), `words.go`, `bigrams.go`, `parse.go` and `read.go`.
+- `internal/fileutil` now owns `ScanReader`, `ScanFile` and `WriteAtomic`;
+  `dictcmd.go` and `tools/fetchdicts` use it instead of duplicating the
+  scanner and atomic-write code. Temporary files use `os.CreateTemp` and are
+  synced before rename, so concurrent writers cannot collide on a fixed `.tmp`
+  name and a successful rename means the bytes reached disk.
+- Candidate folding and spell rendering are reused within a line
+  (`WholeScoreFolded`, `SegmentFolded`, cached candidate spell), and
+  `Combine` reuses a byte buffer for combination keys.
+- Atomic writes create parent directories with `0750` and dictionary builders
+  check write errors instead of discarding them.
+- `CHANGELOG.md` is current and versioned; the previous unreleased quality
+  work is recorded as `0.3.0`.
+
+### Fixed
+
+- `run` rejects equal `-in` and `-out` paths instead of truncating the input
+  before it is read; the default `dicts` directory is also looked up next to
+  the executable, so an unpacked release archive works from any cwd.
+- `golangci-lint` findings (unchecked `Close`, `Fprintf` and `Remove` errors)
+  and `gosec` findings (narrowing conversions documented and contained in
+  cache helpers, explicit CLI path conversions annotated, file permissions
+  tightened).
+### Tests
+
+- Root package coverage raised from 40.0 % to 87.8 % with end-to-end command,
+  validation, I/O, ranking and confidence tests.
+- Dictionary package raised to 91.8 %, segment to 80.7 %, text to 100 %,
+  fileutil to 84.4 % and fetchdicts to 86.0 %.
+- Added tests for unseen-bigram fallback, the `Combine` split-flag regression,
+  the large-input write-error path, ranking tie-breakers, folded scoring and
+  `tools/fetchdicts` unigram/bigram/URL/gzip paths.
+- `TestGoldenListFull` now uses the committed `testdata/list.full` fixture and
+  fails when it or the shipped models are missing, so the gate works on a fresh
+  clone and in CI instead of silently skipping.
+- Fuzz seeds for `ParseWordCount`, `ParseBigram`, `Fold` and `IsSplittable`
+  run as ordinary tests and are ready for `go test -fuzz` campaigns.
+
+## [0.3.0] - 2026-11-22
 
 ### Added
 
