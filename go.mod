@@ -1,3 +1,5 @@
-module spell_splitter
+module github.com/hzcht/word_splitter
 
-go 1.27.0
+go 1.21
+
+toolchain go1.27.5

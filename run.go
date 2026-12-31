@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 
-	"spell_splitter/internal/dict"
-	"spell_splitter/internal/segment"
+	"github.com/hzcht/word_splitter/internal/dict"
+	"github.com/hzcht/word_splitter/internal/segment"
 )
 
 // Spell sources reported in the third output column.
@@ -77,10 +78,18 @@ func cmdRun(args []string) (err error) {
 		name string
 		val  int
 	}{
-		{"-col", *col}, {"-min_word", *minWord}, {"-min_count", *minCount},
-		{"-max_len", *maxLen}, {"-max_variants", *maxVariant}, {"-max_forms", *maxForms},
-		{"-max_token", *maxToken}, {"-max_nodes", *maxNodes}, {"-max_unknown", *maxUnknown},
-		{"-max_token_len", *maxTokenLen}, {"-max_words", *maxWords}, {"-workers", *workers},
+		{"-col", *col},
+		{"-min_word", *minWord},
+		{"-min_count", *minCount},
+		{"-max_len", *maxLen},
+		{"-max_variants", *maxVariant},
+		{"-max_forms", *maxForms},
+		{"-max_token", *maxToken},
+		{"-max_nodes", *maxNodes},
+		{"-max_unknown", *maxUnknown},
+		{"-max_token_len", *maxTokenLen},
+		{"-max_words", *maxWords},
+		{"-workers", *workers},
 	} {
 		if nv.val < 1 {
 			return fmt.Errorf("run: %s must be 1 or greater", nv.name)
@@ -98,12 +107,15 @@ func cmdRun(args []string) (err error) {
 	if *backoff != "unigram" && *backoff != "legacy" {
 		return fmt.Errorf("run: -bigram_backoff must be unigram or legacy, got %q", *backoff)
 	}
+	if *inPath != "-" && *outPath != "-" && samePath(*inPath, *outPath) {
+		return errors.New("run: -in and -out must be different files")
+	}
 
 	in, err := openIn(*inPath)
 	if err != nil {
 		return err
 	}
-	defer in.Close()
+	defer func() { _ = in.Close() }()
 
 	out, closeOut, err := openOut(*outPath)
 	if err != nil {
@@ -115,11 +127,12 @@ func cmdRun(args []string) (err error) {
 		}
 	}()
 
-	uni, err := dict.LoadWords(*dictDir, *minWord, *minCount)
+	resolvedDicts := resolveDictDir(*dictDir)
+	uni, err := dict.LoadWords(resolvedDicts, *minWord, *minCount)
 	if err != nil {
 		return err
 	}
-	bi, err := dict.LoadBigrams(*dictDir, *minCount, *maxLen)
+	bi, err := dict.LoadBigrams(resolvedDicts, *minCount, *maxLen)
 	if err != nil {
 		return err
 	}
@@ -151,7 +164,7 @@ func cmdRun(args []string) (err error) {
 	if bi != nil {
 		fmt.Fprintf(os.Stderr, ", %d bigrams", bi.Len())
 	}
-	fmt.Fprintf(os.Stderr, " from %s, %d workers\n", *dictDir, *workers)
+	fmt.Fprintf(os.Stderr, " from %s, %d workers\n", resolvedDicts, *workers)
 
 	c, err := runPipeline(in, out, segment.New(uni, bi, opts), cfg, *workers)
 	if err != nil {
@@ -165,10 +178,44 @@ func cmdRun(args []string) (err error) {
 	return nil
 }
 
+// resolveDictDir finds the shipped models when the default relative "dicts"
+// directory is not under the current working directory. This lets an unpacked
+// release archive work from any working directory: the models live next to
+// the executable instead.
+func resolveDictDir(dir string) string {
+	if dir != "dicts" {
+		return dir
+	}
+	if st, err := os.Stat(dir); err == nil && st.IsDir() {
+		return dir
+	}
+	if exe, err := os.Executable(); err == nil {
+		next := filepath.Join(filepath.Dir(exe), "dicts")
+		if st, err := os.Stat(next); err == nil && st.IsDir() {
+			return next
+		}
+	}
+	return dir
+}
+
+// samePath reports whether a and b name the same file, including through
+// symlinks or differently spelled relative paths.
+func samePath(a, b string) bool {
+	aa, errA := filepath.Abs(a)
+	bb, errB := filepath.Abs(b)
+	if errA == nil && errB == nil && filepath.Clean(aa) == filepath.Clean(bb) {
+		return true
+	}
+	ai, errA := os.Stat(a)
+	bi, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(ai, bi)
+}
+
 func openIn(path string) (io.ReadCloser, error) {
 	if path == "-" {
 		return io.NopCloser(os.Stdin), nil
 	}
+	// #nosec G304 -- path is an explicit CLI input flag.
 	return os.Open(path)
 }
 
@@ -176,6 +223,7 @@ func openOut(path string) (io.Writer, func() error, error) {
 	if path == "-" {
 		return os.Stdout, func() error { return nil }, nil
 	}
+	// #nosec G304 -- path is an explicit CLI output flag.
 	f, err := os.Create(path)
 	if err != nil {
 		return nil, nil, err

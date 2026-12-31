@@ -187,8 +187,8 @@ func TestShippedDictsCacheRoundtrip(t *testing.T) {
 		t.Skipf("dicts: %v", err)
 	}
 	// Drop any cache written by other tests so the first load here is cold.
-	os.Remove(filepath.Join(dir, wordsCacheFile))
-	os.Remove(filepath.Join(dir, bigramsCacheFile))
+	_ = os.Remove(filepath.Join(dir, wordsCacheFile))
+	_ = os.Remove(filepath.Join(dir, bigramsCacheFile))
 
 	coldW, err := LoadWords(dir, 1, 1)
 	if err != nil {

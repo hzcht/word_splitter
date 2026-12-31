@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"spell_splitter/internal/dict"
-	"spell_splitter/internal/segment"
+	"github.com/hzcht/word_splitter/internal/dict"
+	"github.com/hzcht/word_splitter/internal/segment"
 )
 
 const runTestWords = `the 1000000
@@ -201,22 +201,23 @@ func (errWriter) Write(p []byte) (int, error) { return 0, errors.New("boom") }
 // search order, heap implementations. Update the constant deliberately (and
 // say why) whenever an output change is intended.
 //
-// The hash was produced by `go run . run -in old/list.full -out out.tsv`
-// with default flags: 764501 rows.
+// testdata/list.full is a committed copy of the canonical 80,047-line list;
+// the test fails rather than skips when the fixture or shipped models are
+// missing, so it also guards a fresh clone.
 func TestGoldenListFull(t *testing.T) {
-	f, err := os.Open(filepath.Join("old", "list.full"))
+	f, err := os.Open(filepath.Join("testdata", "list.full"))
 	if err != nil {
-		t.Skipf("old/list.full: %v", err)
+		t.Fatalf("testdata/list.full: %v", err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	uni, err := dict.LoadWords("dicts", 1, 1)
 	if err != nil {
-		t.Skipf("dicts: %v", err)
+		t.Fatalf("dicts: %v", err)
 	}
 	bi, err := dict.LoadBigrams("dicts", 1, 40)
 	if err != nil {
-		t.Skipf("bigrams: %v", err)
+		t.Fatalf("bigrams: %v", err)
 	}
 	opts := segment.DefaultOptions()
 	opts.MaxWordLen = 40 // mirrors the -max_len default of the run command

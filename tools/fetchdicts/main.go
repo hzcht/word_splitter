@@ -29,8 +29,9 @@ import (
 	"sort"
 	"strings"
 
-	"spell_splitter/internal/dict"
-	"spell_splitter/internal/text"
+	"github.com/hzcht/word_splitter/internal/dict"
+	"github.com/hzcht/word_splitter/internal/fileutil"
+	"github.com/hzcht/word_splitter/internal/text"
 )
 
 func main() {
@@ -142,7 +143,7 @@ func buildUnigrams(srcs, urls []string, normalize func(string) string, minWord, 
 		if err != nil {
 			return 0, 0, err
 		}
-		err = scanLines(rc, func(line string) {
+		scanErr := fileutil.ScanReader(rc, func(line string) {
 			word, count := dict.ParseWordCount(line)
 			if word == "" {
 				return
@@ -153,9 +154,12 @@ func buildUnigrams(srcs, urls []string, normalize func(string) string, minWord, 
 			}
 			counts[word] += int64(count)
 		})
-		rc.Close()
-		if err != nil {
-			return 0, 0, err
+		closeErr := rc.Close()
+		if scanErr != nil {
+			return 0, 0, scanErr
+		}
+		if closeErr != nil {
+			return 0, 0, closeErr
 		}
 		fmt.Fprintf(os.Stderr, "fetchdicts: read source %d/%d\n", i+1, len(opens))
 	}
@@ -185,10 +189,13 @@ func buildUnigrams(srcs, urls []string, normalize func(string) string, minWord, 
 		}
 	}
 	sort.Strings(words)
-	err := writeAtomic(outPath, func(bw *bufio.Writer) {
+	err := fileutil.WriteAtomic(outPath, func(bw *bufio.Writer) error {
 		for _, word := range words {
-			fmt.Fprintf(bw, "%s\t%d\n", word, counts[word])
+			if _, err := fmt.Fprintf(bw, "%s\t%d\n", word, counts[word]); err != nil {
+				return err
+			}
 		}
+		return nil
 	})
 	return len(words), total, err
 }
@@ -196,14 +203,15 @@ func buildUnigrams(srcs, urls []string, normalize func(string) string, minWord, 
 // buildBigrams tokenizes every corpus line, normalizes the tokens and counts
 // adjacent pairs, then writes the pairs sorted to outPath.
 func buildBigrams(corpusPath string, normalize func(string) string, maxLen, minCount int, outPath string) (int, error) {
+	// #nosec G304 -- path is an explicit CLI corpus flag.
 	f, err := os.Open(corpusPath)
 	if err != nil {
 		return 0, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	pairs := make(map[[2]string]int64)
-	err = scanLines(f, func(line string) {
+	err = fileutil.ScanReader(f, func(line string) {
 		words := normalizeTokens(line, normalize, maxLen)
 		for i := 1; i < len(words); i++ {
 			key := [2]string{words[i-1], words[i]}
@@ -230,10 +238,13 @@ func buildBigrams(corpusPath string, normalize func(string) string, maxLen, minC
 		}
 		return keys[i][1] < keys[j][1]
 	})
-	err = writeAtomic(outPath, func(bw *bufio.Writer) {
+	err = fileutil.WriteAtomic(outPath, func(bw *bufio.Writer) error {
 		for _, k := range keys {
-			fmt.Fprintf(bw, "%s\t%s\t%d\n", k[0], k[1], pairs[k])
+			if _, err := fmt.Fprintf(bw, "%s\t%s\t%d\n", k[0], k[1], pairs[k]); err != nil {
+				return err
+			}
 		}
+		return nil
 	})
 	return len(keys), err
 }
@@ -349,16 +360,8 @@ var greek = map[rune]string{
 	'φ': "f", 'χ': "ch", 'ψ': "ps", 'ω': "o", 'ϐ': "b",
 }
 
-func scanLines(r io.Reader, fn func(string)) error {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 64*1024), dict.ScanBuffer)
-	for sc.Scan() {
-		fn(sc.Text())
-	}
-	return sc.Err()
-}
-
 func openFile(path string) (io.ReadCloser, error) {
+	// #nosec G304 -- path is an explicit CLI source flag.
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -366,7 +369,7 @@ func openFile(path string) (io.ReadCloser, error) {
 	if strings.HasSuffix(strings.ToLower(path), ".gz") {
 		gz, err := gzip.NewReader(f)
 		if err != nil {
-			f.Close()
+			_ = f.Close()
 			return nil, err
 		}
 		return &gzReadCloser{gz: gz, under: f}, nil
@@ -385,13 +388,13 @@ func openURL(u string) (io.ReadCloser, error) {
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		return nil, fmt.Errorf("%s: %s", u, resp.Status)
 	}
 	if strings.HasSuffix(strings.ToLower(u), ".gz") {
 		gz, err := gzip.NewReader(resp.Body)
 		if err != nil {
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			return nil, err
 		}
 		return &gzReadCloser{gz: gz, under: resp.Body}, nil
@@ -407,37 +410,7 @@ type gzReadCloser struct {
 func (g *gzReadCloser) Read(p []byte) (int, error) { return g.gz.Read(p) }
 
 func (g *gzReadCloser) Close() error {
-	g.gz.Close()
-	return g.under.Close()
-}
-
-// writeAtomic writes through a temporary file that is renamed into place only
-// on success, so a failed run never leaves a clobbered dictionary.
-func writeAtomic(path string, write func(*bufio.Writer)) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	f, err := os.Create(tmp)
-	if err != nil {
-		return err
-	}
-	bw := bufio.NewWriterSize(f, 1<<20)
-	write(bw)
-	if err := bw.Flush(); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
+	return errors.Join(g.gz.Close(), g.under.Close())
 }
 
 type stringList []string

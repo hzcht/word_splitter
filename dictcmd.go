@@ -5,12 +5,12 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 
-	"spell_splitter/internal/dict"
-	"spell_splitter/internal/text"
+	"github.com/hzcht/word_splitter/internal/dict"
+	"github.com/hzcht/word_splitter/internal/fileutil"
+	"github.com/hzcht/word_splitter/internal/text"
 )
 
 // cmdMakeDict builds a "word [count]" dictionary from one or more word lists.
@@ -59,10 +59,13 @@ func cmdMakeDict(args []string) error {
 		return fmt.Errorf("makedict: no words left after filtering; check -src, -min_count and -max_len")
 	}
 
-	err := writeAtomic(*outPath, func(w *bufio.Writer) {
+	err := fileutil.WriteAtomic(*outPath, func(w *bufio.Writer) error {
 		for _, word := range words {
-			fmt.Fprintf(w, "%s\t%d\n", word, counts[word])
+			if _, err := fmt.Fprintf(w, "%s\t%d\n", word, counts[word]); err != nil {
+				return err
+			}
 		}
+		return nil
 	})
 	if err != nil {
 		return err
@@ -75,7 +78,7 @@ func cmdMakeDict(args []string) error {
 // number of accepted lines.
 func mergeWordCounts(path string, minWord, maxLen int, counts map[string]int64) (int, error) {
 	lines := 0
-	err := scanFile(path, func(line string) {
+	err := fileutil.ScanFile(path, func(line string) {
 		word, count := dict.ParseWordCount(line)
 		if word == "" {
 			return
@@ -139,10 +142,13 @@ func cmdMakeBigrams(args []string) error {
 		return fmt.Errorf("makebigrams: no pairs left after filtering; check -src, -min_count and -max_len")
 	}
 
-	err := writeAtomic(*outPath, func(w *bufio.Writer) {
+	err := fileutil.WriteAtomic(*outPath, func(w *bufio.Writer) error {
 		for _, k := range keys {
-			fmt.Fprintf(w, "%s\t%s\t%d\n", k.a, k.b, counts[k])
+			if _, err := fmt.Fprintf(w, "%s\t%s\t%d\n", k.a, k.b, counts[k]); err != nil {
+				return err
+			}
 		}
+		return nil
 	})
 	if err != nil {
 		return err
@@ -153,7 +159,7 @@ func cmdMakeBigrams(args []string) error {
 
 func mergeBigramCounts(path string, maxLen int, counts map[bigramKey]int64) (int, error) {
 	lines := 0
-	err := scanFile(path, func(line string) {
+	err := fileutil.ScanFile(path, func(line string) {
 		w1, w2, count, ok := dict.ParseBigram(line)
 		if !ok {
 			return
@@ -170,51 +176,6 @@ func mergeBigramCounts(path string, maxLen int, counts map[bigramKey]int64) (int
 
 // bigramKey identifies a word pair.
 type bigramKey struct{ a, b string }
-
-// scanFile scans path line by line and calls fn for every line.
-func scanFile(path string, fn func(line string)) error {
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64*1024), dict.ScanBuffer)
-	for sc.Scan() {
-		fn(sc.Text())
-	}
-	return sc.Err()
-}
-
-// writeAtomic writes the output through a temporary file that is renamed into
-// place only on success, so a failure never leaves a clobbered dictionary.
-func writeAtomic(path string, write func(w *bufio.Writer)) (err error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	f, err := os.Create(tmp)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			f.Close()
-			os.Remove(tmp)
-		}
-	}()
-
-	w := bufio.NewWriterSize(f, 1<<20)
-	write(w)
-	if err = w.Flush(); err != nil {
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
-}
 
 // stringList collects a repeatable string flag.
 type stringList []string

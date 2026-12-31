@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"sync"
 
-	"spell_splitter/internal/dict"
-	"spell_splitter/internal/segment"
+	"github.com/hzcht/word_splitter/internal/dict"
+	"github.com/hzcht/word_splitter/internal/segment"
 )
 
 type counters struct {

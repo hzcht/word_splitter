@@ -9,3 +9,9 @@ dicts/*.cache
 *.exe
 *.test
 *.pprof
+coverage.out
+cover.out
+coverage.html
+/cover
+/coverage
+/coverprofile.out

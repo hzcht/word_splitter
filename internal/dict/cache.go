@@ -50,23 +50,56 @@ func fingerprint(files []string) []fileFP {
 // cacheWriter accumulates a little-endian cache payload.
 type cacheWriter struct{ buf bytes.Buffer }
 
-func (w *cacheWriter) u32(v uint32) {
-	w.buf.Write([]byte{byte(v), byte(v >> 8), byte(v >> 16), byte(v >> 24)})
+// The cache format stores lengths and counts as fixed-width unsigned integers.
+// The helpers below document and contain the intentional narrowing conversions.
+func u32of(n int) uint32 {
+	// #nosec G115 -- cache lengths and counts are bounded by the in-memory model, far below 2^32.
+	return uint32(n)
 }
 
-func (w *cacheWriter) i64(v int64) { w.u32(uint32(v)); w.u32(uint32(v >> 32)) }
+func i32of(n int) int32 {
+	// #nosec G115 -- group and pair counts are bounded by the in-memory model, far below 2^31.
+	return int32(n)
+}
+
+func i32from(v uint32) int32 {
+	// #nosec G115 -- the cache stores two's-complement header parameters in a uint32.
+	return int32(v)
+}
+
+func i64from(v uint64) int64 {
+	// #nosec G115 -- the cache stores count bits verbatim in an int64.
+	return int64(v)
+}
+
+func u64from(v int64) uint64 {
+	// #nosec G115 -- the cache stores count bits verbatim in a uint64.
+	return uint64(v)
+}
+
+func (w *cacheWriter) u32(v uint32) {
+	var b [4]byte
+	binary.LittleEndian.PutUint32(b[:], v)
+	_, _ = w.buf.Write(b[:])
+}
+
+func (w *cacheWriter) i64(v int64) {
+	var b [8]byte
+	binary.LittleEndian.PutUint64(b[:], u64from(v))
+	_, _ = w.buf.Write(b[:])
+}
 
 func (w *cacheWriter) str(s string) {
-	w.u32(uint32(len(s)))
+	w.u32(u32of(len(s)))
 	w.buf.WriteString(s)
 }
 
 func (w *cacheWriter) header(p1, p2 int, fp []fileFP) {
 	w.buf.Write(cacheMagic[:])
 	w.u32(cacheVersion)
-	w.u32(uint32(int32(p1)))
-	w.u32(uint32(int32(p2)))
-	w.u32(uint32(len(fp)))
+	w.u32(u32of(p1))
+	w.u32(u32of(p2))
+	w.u32(u32of(len(fp)))
 	for _, f := range fp {
 		w.str(f.name)
 		w.i64(f.size)
@@ -100,7 +133,7 @@ func (r *cacheReader) u32() uint32 {
 
 func (r *cacheReader) i64() int64 {
 	lo, hi := uint64(r.u32()), uint64(r.u32())
-	return int64(lo | hi<<32)
+	return i64from(lo | hi<<32)
 }
 
 func (r *cacheReader) str() string {
@@ -122,7 +155,7 @@ func (r *cacheReader) header(p1, p2 int, fp []fileFP) bool {
 	if v := r.u32(); v != cacheVersion {
 		return false
 	}
-	if int(int32(r.u32())) != p1 || int(int32(r.u32())) != p2 {
+	if int(i32from(r.u32())) != p1 || int(i32from(r.u32())) != p2 {
 		return false
 	}
 	if int(r.u32()) != len(fp) {
@@ -153,19 +186,21 @@ func saveCache(dir, name string, buf *bytes.Buffer) {
 		return
 	}
 	_, werr := tmp.Write(buf.Bytes())
+	serr := tmp.Sync()
 	cerr := tmp.Close()
-	if werr != nil || cerr != nil {
-		os.Remove(tmp.Name())
+	if werr != nil || serr != nil || cerr != nil {
+		_ = os.Remove(tmp.Name())
 		return
 	}
 	if os.Rename(tmp.Name(), filepath.Join(dir, name)) != nil {
-		os.Remove(tmp.Name())
+		_ = os.Remove(tmp.Name())
 	}
 }
 
 // readCache returns the verified payload of dir/name, if it exists and its
 // CRC matches.
 func readCache(dir, name string) ([]byte, bool) {
+	// #nosec G304 -- name is one of the fixed cache file names inside the user's dictionary directory.
 	b, err := os.ReadFile(filepath.Join(dir, name))
 	if err != nil {
 		return nil, false
@@ -190,7 +225,7 @@ func wordsCache(w *Words, minWord, minCount int, fp []fileFP) *bytes.Buffer {
 		keys = append(keys, word)
 	}
 	sort.Strings(keys)
-	cw.u32(uint32(len(keys)))
+	cw.u32(u32of(len(keys)))
 	for _, word := range keys {
 		cw.str(word)
 		cw.i64(w.count[word].count)
@@ -245,10 +280,10 @@ func bigramsCache(b *Bigrams, minCount, maxLen int, fp []fileFP) *bytes.Buffer {
 	for w1, g := range b.index {
 		rev[g] = w1
 	}
-	cw.u32(uint32(len(b.start)))
+	cw.u32(u32of(len(b.start)))
 	for g, w1 := range rev {
 		cw.str(w1)
-		cw.u32(uint32(b.end[g] - b.start[g]))
+		cw.u32(u32of(int(b.end[g] - b.start[g])))
 		for _, p := range b.pairs[b.start[g]:b.end[g]] {
 			cw.str(p.w2)
 			cw.i64(p.c)
@@ -282,7 +317,7 @@ func readBigramsCache(body []byte, minCount, maxLen int, fp []fileFP) (*Bigrams,
 		if !r.ok || n < 0 || n > len(r.b)-r.off {
 			return nil, false
 		}
-		first := int32(len(b.pairs))
+		first := i32of(len(b.pairs))
 		var sum int64
 		for i := 0; i < n; i++ {
 			w2 := r.str()
@@ -293,9 +328,9 @@ func readBigramsCache(body []byte, minCount, maxLen int, fp []fileFP) (*Bigrams,
 			b.pairs = append(b.pairs, bpair{w2: w2, c: c})
 			sum += c
 		}
-		b.index[w1] = int32(g)
+		b.index[w1] = i32of(g)
 		b.start = append(b.start, first)
-		b.end = append(b.end, int32(len(b.pairs)))
+		b.end = append(b.end, i32of(len(b.pairs)))
 		b.total = append(b.total, sum)
 	}
 	if !r.ok || r.off != len(r.b) || len(b.pairs) == 0 {

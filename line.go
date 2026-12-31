@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"spell_splitter/internal/segment"
-	"spell_splitter/internal/text"
+	"github.com/hzcht/word_splitter/internal/segment"
+	"github.com/hzcht/word_splitter/internal/text"
 )
 
 // processLine turns one input line into its spell rows. The boolean reports
@@ -17,12 +17,14 @@ func processLine(raw string, seg *segment.Segmenter, cfg runConfig) ([]row, bool
 		return nil, true
 	}
 
+	folded := text.Fold(key)
+
 	// The baseline is the best unsplit reading: the line as it came in or
 	// the same line with its separators glued together. A split must beat it
 	// to survive -min_gain.
-	base := seg.WholeScore(key)
+	base := seg.WholeScoreFolded(folded)
 	if glued := text.Glue(key); glued != "" {
-		if q := seg.WholeScore(glued); q > base {
+		if q := seg.WholeScoreFolded(text.Fold(glued)); q > base {
 			base = q
 		}
 	}
@@ -45,7 +47,7 @@ func processLine(raw string, seg *segment.Segmenter, cfg runConfig) ([]row, bool
 		}
 		sets := make([][]segment.Candidate, 0, len(tokens))
 		for _, tok := range tokens {
-			sets = append(sets, seg.Segment(tok))
+			sets = append(sets, seg.SegmentFolded(tok))
 		}
 		pool = append(pool, seg.Combine(sets, cfg.maxVariants)...)
 	}

@@ -3,16 +3,17 @@ package main
 import (
 	"bufio"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
-	"spell_splitter/internal/dict"
-	"spell_splitter/internal/segment"
+	"github.com/hzcht/word_splitter/internal/dict"
+	"github.com/hzcht/word_splitter/internal/segment"
 )
 
 // loadBenchSeg loads the shipped dictionaries and the first 2000 lines of the
-// canonical input list (old/list.full). Both benchmarks skip when the data is
-// missing.
+// canonical input list (testdata/list.full). Both benchmarks skip when the
+// data is missing.
 func loadBenchSeg(b *testing.B) (*segment.Segmenter, []string) {
 	b.Helper()
 	uni, err := dict.LoadWords("dicts", 1, 1)
@@ -23,11 +24,11 @@ func loadBenchSeg(b *testing.B) (*segment.Segmenter, []string) {
 	if err != nil {
 		b.Skipf("bigrams: %v", err)
 	}
-	f, err := os.Open("old/list.full")
+	f, err := os.Open(filepath.Join("testdata", "list.full"))
 	if err != nil {
 		b.Skipf("list: %v", err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	var lines []string
 	sc := bufio.NewScanner(f)

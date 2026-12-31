@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"spell_splitter/internal/dict"
+	"github.com/hzcht/word_splitter/internal/dict"
 )
 
 const testWords = `the 1000000
@@ -55,6 +55,67 @@ func hasCandidate(cands []Candidate, want string) bool {
 		}
 	}
 	return false
+}
+
+func TestWholeScoreAndShortPenalty(t *testing.T) {
+	seg := testSegmenter(t, DefaultOptions())
+	if got := seg.WholeScore(""); got != 0 {
+		t.Errorf("WholeScore(empty) = %v, want 0", got)
+	}
+	whole := seg.WholeScore("NEWYORK")
+	found := false
+	for _, c := range seg.Segment("newyork") {
+		if c.String() == "newyork" {
+			found = true
+			if c.Score != whole {
+				t.Errorf("whole candidate score = %v, WholeScore = %v", c.Score, whole)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("whole candidate missing")
+	}
+	if got := seg.shortPenalty("b"); got != 4 {
+		t.Errorf("shortPenalty(b) = %v, want 4", got)
+	}
+	if got := seg.shortPenalty("is"); got != 2 {
+		t.Errorf("shortPenalty(is) = %v, want 2", got)
+	}
+	if got := seg.shortPenalty("123"); got != 0 {
+		t.Errorf("shortPenalty(123) = %v, want 0", got)
+	}
+	if got := seg.shortPenalty("new"); got != 0 {
+		t.Errorf("shortPenalty(new) = %v, want 0", got)
+	}
+}
+
+func TestCompareTieBreakers(t *testing.T) {
+	if Compare(Candidate{Score: 2}, Candidate{Score: 1}) >= 0 {
+		t.Error("higher score must win")
+	}
+	if Compare(Candidate{Score: 1, Words: []string{"a", "b"}}, Candidate{Score: 1, Words: []string{"ab"}}) <= 0 {
+		t.Error("fewer words must win")
+	}
+	if Compare(Candidate{Score: 1, Words: []string{"ab", "cd"}}, Candidate{Score: 1, Words: []string{"abc", "d"}}) >= 0 {
+		t.Error("longer shortest word must win")
+	}
+	if Compare(Candidate{Score: 1, Words: []string{"a"}}, Candidate{Score: 1, Words: []string{"b"}}) >= 0 {
+		t.Error("lexicographic order must break the last tie")
+	}
+	if Compare(Candidate{Score: 1, Words: []string{"a"}}, Candidate{Score: 1, Words: []string{"a"}}) != 0 {
+		t.Error("equal candidates must compare equal")
+	}
+}
+
+func TestCombineMaxWords(t *testing.T) {
+	seg := testSegmenter(t, DefaultOptions())
+	sets := make([][]Candidate, seg.Opt.MaxWords+1)
+	for i := range sets {
+		sets[i] = []Candidate{{Words: []string{"new"}}}
+	}
+	if got := seg.Combine(sets, 5); len(got) != 0 {
+		t.Errorf("Combine kept %d candidates longer than MaxWords: %v", len(got), candStrings(got))
+	}
 }
 
 func TestSegmentBigramRanksFirst(t *testing.T) {

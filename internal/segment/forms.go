@@ -3,7 +3,7 @@ package segment
 import (
 	"strings"
 
-	"spell_splitter/internal/text"
+	"github.com/hzcht/word_splitter/internal/text"
 )
 
 // SepRuns returns the byte ranges of the maximal runs of separator runes in
