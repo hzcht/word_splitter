@@ -1,0 +1,38 @@
+name: Bug report
+description: Report an incorrect split, crash, or flag problem.
+labels: [bug]
+body:
+  - type: textarea
+    id: input
+    attributes:
+      label: Input and flags
+      description: Paste the input line and the exact command or flags.
+      placeholder: |
+        spell_splitter run -in spells.txt -max_variants 4 -score -rank quality
+        newyork
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual output
+      description: Paste the TSV rows (with -score when ranking is involved).
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected output or behavior
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `spell_splitter version`.
+      placeholder: spell_splitter v0.4.0
+  - type: input
+    id: platform
+    attributes:
+      label: OS and architecture
+      placeholder: Windows 11 amd64
