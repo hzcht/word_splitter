@@ -9,6 +9,12 @@ that directory is gitignored and is not distributed with the repository.
 
 ## [Unreleased]
 
+### Added
+
+- `testdata/eval.tsv` and `TestEvalCorpus`: a small hand-labelled quality
+  corpus with top-1/top-5 thresholds (currently 29/31, 93.5 % on both) and
+  documented known misses (`socialmedia`, `24hours`).
+
 ### Documentation
 
 - Clarified that digit-only tokens count as known for `source` labeling and

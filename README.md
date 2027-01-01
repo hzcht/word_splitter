@@ -357,6 +357,17 @@ go mod verify
 Coverage is kept at or above 80 % for application packages and at or above
 90 % for the dictionary-data package; the CI workflow runs formatting, vet,
 race tests, coverage, `govulncheck` and `gosec`, and uploads `coverage.out`.
+Quality is tracked by a small hand-labelled corpus:
+
+```sh
+go test -run TestEvalCorpus -v .
+```
+
+On the shipped model it currently reports **top-1 29/31 (93.5 %)** and
+**top-5 29/31 (93.5 %)**. The two known misses are `socialmedia` (the known
+whole word wins over `social media`) and `24hours` (needs an optional
+digit-letter boundary rule). The test fails if either metric drops below 90 %.
+
 The golden regression gate is:
 
 ```sh
