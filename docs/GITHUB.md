@@ -16,21 +16,21 @@ Pure-Go spell splitter for glued domains and keywords: ranked, readable word for
 Set these in **Settings → General → Topics**:
 
 ```text
-go
 golang
-spell-splitter
-word-segmentation
-word-split
-domain-names
-domain-tools
-keyword-research
-seo-tools
-text-processing
-nlp
-bigrams
-n-grams
-command-line-tool
 cli
+nlp
+word-segmentation
+word-splitter
+domain-names
+seo
+keywords
+bigram
+text-processing
+tokenizer
+wordninja
+data-cleaning
+slug
+compound-words
 ```
 
 ## awesome-go submission
