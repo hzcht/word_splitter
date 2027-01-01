@@ -161,6 +161,9 @@ input<TAB>spell<TAB>source<TAB>quality<TAB>confidence
 | `split` | tokens were split and every resulting word is in the dictionary |
 | `partial` | tokens were split and at least one resulting word is unknown |
 
+Digit-only tokens are treated as known for source labeling, so `0 apr credit
+card` is reported as `split` even if `0` is not a dictionary word.
+
 Every input line contributes one `asis` row unless `-no_asis` is set. A line
 is skipped and reported on stderr when `-col` does not exist or that column
 is blank. The `asis` row is normally first; `-rank quality` sorts every row

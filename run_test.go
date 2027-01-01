@@ -147,6 +147,20 @@ func TestProcessLineSourceLabels(t *testing.T) {
 	}
 }
 
+func TestProcessLineDigitTokenCountsAsKnown(t *testing.T) {
+	seg := newTestSegmenter(t)
+	rows, _ := processLine("0new", seg, defaultRunConfig())
+	for _, r := range rows {
+		if r.spell == "0 new" {
+			if r.src != srcSplit {
+				t.Errorf("0 new source = %q, want %q", r.src, srcSplit)
+			}
+			return
+		}
+	}
+	t.Fatalf("0new produced no 0 new row: %v", spells(rows))
+}
+
 func TestRunPipelineOrderAndCounts(t *testing.T) {
 	seg := newTestSegmenter(t)
 	var buf strings.Builder

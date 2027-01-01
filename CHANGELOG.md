@@ -7,6 +7,18 @@ versions follow [Semantic Versioning](https://semver.org/). Historical entries
 mention the local `old/` Linux/aspell reference module and its source lists;
 that directory is gitignored and is not distributed with the repository.
 
+## [Unreleased]
+
+### Documentation
+
+- Clarified that digit-only tokens count as known for `source` labeling and
+  documented how the cached rendered spell is populated after the post-release
+  code review.
+
+### Tests
+
+- Added a regression test for the `0new -> 0 new split` digit-token label.
+
 ## [0.4.0] - 2026-12-31
 
 ### Added

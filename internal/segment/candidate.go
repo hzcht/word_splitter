@@ -15,8 +15,9 @@ type Candidate struct {
 	Split bool
 }
 
-// String renders the candidate as a spell. The result is cached in c.spell
-// after the first computation.
+// String renders the candidate as a spell. When the candidate was built by
+// finalize, Combine or partialPaths, c.spell already holds the rendered form
+// and is reused; hand-built candidates fall back to strings.Join.
 func (c Candidate) String() string {
 	if c.spell != "" {
 		return c.spell
