@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -85,7 +86,11 @@ func runPipeline(in io.Reader, out io.Writer, seg *segment.Segmenter, cfg runCon
 					continue
 				}
 				for _, row := range r.rows {
-					line = appendRow(line[:0], row, cfg.score)
+					if cfg.format == "json" || cfg.format == "jsonl" {
+						line = appendJSONRow(line[:0], row, cfg.score)
+					} else {
+						line = appendRow(line[:0], row, cfg.score)
+					}
 					if _, werr := w.Write(line); werr != nil {
 						err = werr
 						break
@@ -96,7 +101,9 @@ func runPipeline(in io.Reader, out io.Writer, seg *segment.Segmenter, cfg runCon
 					continue
 				}
 				if c.lines%100000 == 0 {
-					fmt.Fprintf(os.Stderr, "spell_splitter: %d lines\n", c.lines)
+					if !cfg.quiet {
+						fmt.Fprintf(os.Stderr, "spell_splitter: %d lines\n", c.lines)
+					}
 					flush()
 				}
 			}
@@ -141,5 +148,41 @@ func appendRow(dst []byte, r row, withScore bool) []byte {
 		dst = append(dst, '\t')
 		dst = strconv.AppendFloat(dst, r.confidence, 'f', 4, 64)
 	}
+	return append(dst, '\n')
+}
+
+type jsonRow struct {
+	Input  string `json:"input"`
+	Spell  string `json:"spell"`
+	Source string `json:"source"`
+}
+
+type jsonScoredRow struct {
+	Input      string  `json:"input"`
+	Spell      string  `json:"spell"`
+	Source     string  `json:"source"`
+	Quality    float64 `json:"quality"`
+	Confidence float64 `json:"confidence"`
+}
+
+// appendJSONRow renders one JSON Lines record. The scored variant carries the
+// quality/confidence fields; the plain variant carries only the TSV columns.
+func appendJSONRow(dst []byte, r row, withScore bool) []byte {
+	var (
+		b   []byte
+		err error
+	)
+	if withScore {
+		b, err = json.Marshal(jsonScoredRow{
+			Input: r.in, Spell: r.spell, Source: r.src,
+			Quality: r.quality, Confidence: r.confidence,
+		})
+	} else {
+		b, err = json.Marshal(jsonRow{Input: r.in, Spell: r.spell, Source: r.src})
+	}
+	if err != nil {
+		return append(dst, '\n')
+	}
+	dst = append(dst, b...)
 	return append(dst, '\n')
 }

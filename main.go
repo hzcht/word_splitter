@@ -61,6 +61,8 @@ run flags:
   -score               append quality and confidence columns
   -rank                row order: asis|quality (default "asis")
   -no_asis             omit the as-is row
+  -format              output format: tsv|json|jsonl (default "tsv")
+  -quiet               suppress progress and summary on stderr
   -min_word            shortest dictionary word considered (default 1)
   -max_len             longest dictionary word considered (default 40)
   -min_count           drop dictionary words rarer than this (default 1)

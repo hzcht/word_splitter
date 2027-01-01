@@ -30,6 +30,8 @@ type runConfig struct {
 	score       bool
 	noAsis      bool
 	rank        string
+	format      string
+	quiet       bool
 }
 
 type row struct {
@@ -64,9 +66,11 @@ func cmdRun(args []string) (err error) {
 		col         = fs.Int("col", 1, "1-based input column holding the spell")
 		workers     = fs.Int("workers", runtime.NumCPU(), "parallel workers")
 		backoff     = fs.String("bigram_backoff", "unigram", "unseen bigram rule: unigram|legacy")
-		score       = fs.Bool("score", false, "append quality and confidence columns")
+		score       = fs.Bool("score", false, "append quality and confidence fields/columns")
 		rank        = fs.String("rank", "asis", "row order: asis|quality")
 		noAsis      = fs.Bool("no_asis", false, "do not emit the as-is row")
+		format      = fs.String("format", "tsv", "output format: tsv|json|jsonl")
+		quiet       = fs.Bool("quiet", false, "suppress progress and summary on stderr")
 	)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -106,6 +110,9 @@ func cmdRun(args []string) (err error) {
 	}
 	if *backoff != "unigram" && *backoff != "legacy" {
 		return fmt.Errorf("run: -bigram_backoff must be unigram or legacy, got %q", *backoff)
+	}
+	if *format != "tsv" && *format != "json" && *format != "jsonl" {
+		return fmt.Errorf("run: -format must be tsv, json or jsonl, got %q", *format)
 	}
 	if *inPath != "-" && *outPath != "-" && samePath(*inPath, *outPath) {
 		return errors.New("run: -in and -out must be different files")
@@ -158,23 +165,29 @@ func cmdRun(args []string) (err error) {
 		score:       *score,
 		noAsis:      *noAsis,
 		rank:        *rank,
+		format:      *format,
+		quiet:       *quiet,
 	}
 
-	fmt.Fprintf(os.Stderr, "spell_splitter: %d words", uni.Len())
-	if bi != nil {
-		fmt.Fprintf(os.Stderr, ", %d bigrams", bi.Len())
+	if !*quiet {
+		fmt.Fprintf(os.Stderr, "spell_splitter: %d words", uni.Len())
+		if bi != nil {
+			fmt.Fprintf(os.Stderr, ", %d bigrams", bi.Len())
+		}
+		fmt.Fprintf(os.Stderr, " from %s, %d workers\n", resolvedDicts, *workers)
 	}
-	fmt.Fprintf(os.Stderr, " from %s, %d workers\n", resolvedDicts, *workers)
 
 	c, err := runPipeline(in, out, segment.New(uni, bi, opts), cfg, *workers)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "spell_splitter: %d lines -> %d spells", c.lines, c.rows)
-	if c.skipped > 0 {
-		fmt.Fprintf(os.Stderr, " (%d lines skipped)", c.skipped)
+	if !*quiet {
+		fmt.Fprintf(os.Stderr, "spell_splitter: %d lines -> %d spells", c.lines, c.rows)
+		if c.skipped > 0 {
+			fmt.Fprintf(os.Stderr, " (%d lines skipped)", c.skipped)
+		}
+		fmt.Fprintln(os.Stderr)
 	}
-	fmt.Fprintln(os.Stderr)
 	return nil
 }
 

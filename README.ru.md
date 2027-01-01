@@ -125,9 +125,11 @@ spell_splitter run -in spells.txt -out spells.tsv
 | `-min_gain` | `0` | отсечь кандидатов ниже лучшей неразбитой формы на эту величину |
 | `-window` | `6.0` | отсечь кандидатов ниже лучшего более чем на эту величину |
 | `-bigram_backoff` | `unigram` | правило для невиденных биграмм: `unigram` или `legacy` |
-| `-score` | `false` | добавить колонки `quality` и `confidence` |
+| `-score` | `false` | добавить поля/колонки `quality` и `confidence` |
 | `-rank` | `asis` | порядок строк: `asis` (как пришло) или `quality` (лучшие первыми) |
 | `-no_asis` | `false` | не выводить строку `asis` |
+| `-format` | `tsv` | формат вывода: `tsv`, `json` или `jsonl` (JSON Lines) |
+| `-quiet` | `false` | подавить прогресс и итог в stderr |
 | `-min_word` | `1` | минимальная длина слова словаря |
 | `-max_len` | `40` | максимальная длина слова словаря |
 | `-min_count` | `1` | отбросить слова с частотой ниже |
@@ -172,6 +174,16 @@ input<TAB>spell<TAB>source<TAB>quality<TAB>confidence
 оценкам строк, выведенных для одного входа (4 знака). Это относительная
 величина, а не откалиброванная вероятность. Для строки `asis` в `quality`
 записана лучшая неразбитая базовая оценка, а не штраф за сами разделители.
+
+С `-format json` или `-format jsonl` каждая строка выводится отдельным
+JSON-объектом:
+
+```json
+{"input":"newyork","spell":"new york","source":"split","quality":-11.618,"confidence":0.8996}
+```
+
+Поля `quality` и `confidence` появляются только с `-score`; без него объект
+содержит `input`, `spell` и `source`.
 
 ### Команды для словарей
 

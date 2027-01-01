@@ -127,9 +127,11 @@ given.
 | `-min_gain` | `0` | drop candidates below the best unsplit form plus this |
 | `-window` | `6.0` | drop candidates more than this below the best candidate |
 | `-bigram_backoff` | `unigram` | unseen bigrams: `unigram` or `legacy` |
-| `-score` | `false` | append `quality` and `confidence` columns |
+| `-score` | `false` | append `quality` and `confidence` fields/columns |
 | `-rank` | `asis` | row order: `asis` (input order) or `quality` (best first) |
 | `-no_asis` | `false` | omit the `asis` row |
+| `-format` | `tsv` | output format: `tsv`, `json` or `jsonl` (JSON Lines) |
+| `-quiet` | `false` | suppress progress and summary on stderr |
 | `-min_word` | `1` | shortest dictionary word considered |
 | `-max_len` | `40` | longest dictionary word considered |
 | `-min_count` | `1` | drop dictionary words rarer than this |
@@ -175,6 +177,15 @@ qualities of the rows emitted for that input line (4 decimals). It is relative
 to the alternatives on that line, not a calibrated probability. For the
 `asis` row the quality is the best unsplit baseline, not a penalty for the
 literal separator characters.
+
+With `-format json` or `-format jsonl`, every row is one JSON object per line:
+
+```json
+{"input":"newyork","spell":"new york","source":"split","quality":-11.618,"confidence":0.8996}
+```
+
+The `quality` and `confidence` fields appear only with `-score`; without it the
+object has `input`, `spell` and `source`.
 
 ### Dictionary commands
 

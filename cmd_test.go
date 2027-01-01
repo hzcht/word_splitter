@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,6 +85,7 @@ func TestCmdRunValidation(t *testing.T) {
 		{"-in", inPath, "-dicts", dictDir, "-window", "-1"},
 		{"-in", inPath, "-dicts", dictDir, "-rank", "nope"},
 		{"-in", inPath, "-dicts", dictDir, "-bigram_backoff", "nope"},
+		{"-in", inPath, "-dicts", dictDir, "-format", "xml"},
 	}
 	for _, args := range cases {
 		if err := cmdRun(args); err == nil {
@@ -140,6 +142,47 @@ func TestAppendRow(t *testing.T) {
 	scored := string(appendRow(nil, r, true))
 	if strings.Count(scored, "\t") != 4 || !strings.Contains(scored, "-1.234") || !strings.Contains(scored, "0.5000") {
 		t.Fatalf("scored row = %q", scored)
+	}
+}
+
+func TestAppendJSONRow(t *testing.T) {
+	r := row{in: "a", spell: "b c", src: srcSplit, quality: -1.2345, confidence: 0.5}
+	plain := string(appendJSONRow(nil, r, false))
+	if plain != "{\"input\":\"a\",\"spell\":\"b c\",\"source\":\"split\"}\n" {
+		t.Fatalf("plain JSON row = %q", plain)
+	}
+	scored := string(appendJSONRow(nil, r, true))
+	if !json.Valid([]byte(strings.TrimSpace(scored))) || !strings.Contains(scored, "\"quality\":-1.2345") {
+		t.Fatalf("scored JSON row = %q", scored)
+	}
+}
+
+func TestCmdRunJSONFormat(t *testing.T) {
+	dictDir := writeTestDict(t)
+	dir := t.TempDir()
+	inPath := filepath.Join(dir, "in.txt")
+	outPath := filepath.Join(dir, "out.jsonl")
+	if err := os.WriteFile(inPath, []byte("newyork\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmdRun([]string{"-in", inPath, "-out", outPath, "-dicts", dictDir, "-format", "json", "-score", "-quiet"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(got)), "\n")
+	if len(lines) == 0 {
+		t.Fatal("empty JSONL output")
+	}
+	for _, line := range lines {
+		if !json.Valid([]byte(line)) {
+			t.Errorf("invalid JSONL line: %q", line)
+		}
+	}
+	if !strings.Contains(string(got), `"spell":"new york"`) {
+		t.Errorf("JSONL output missing split: %s", got)
 	}
 }
 

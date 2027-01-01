@@ -14,6 +14,9 @@ that directory is gitignored and is not distributed with the repository.
 - `testdata/eval.tsv` and `TestEvalCorpus`: a small hand-labelled quality
   corpus with top-1/top-5 thresholds (currently 29/31, 93.5 % on both) and
   documented known misses (`socialmedia`, `24hours`).
+- `-format tsv|json|jsonl` for JSON Lines pipelines and `-quiet` to suppress
+  progress/summary output; JSON objects add `quality` and `confidence` only
+  with `-score`.
 
 ### Documentation
 
