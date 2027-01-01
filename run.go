@@ -4,44 +4,15 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
-	"path/filepath"
 	"runtime"
 
 	"github.com/hzcht/word_splitter/internal/dict"
+	"github.com/hzcht/word_splitter/internal/run"
 	"github.com/hzcht/word_splitter/internal/segment"
 )
 
-// Spell sources reported in the third output column.
-const (
-	srcAsIs    = "asis"    // the line as it came in
-	srcSep     = "sep"     // separators normalized, nothing split
-	srcSplit   = "split"   // every word is in the dictionary
-	srcPartial = "partial" // at least one word is not in the dictionary
-)
-
-type runConfig struct {
-	col         int
-	maxForms    int
-	maxVariants int
-	minGain     float64
-	window      float64
-	score       bool
-	noAsis      bool
-	rank        string
-	format      string
-	quiet       bool
-}
-
-type row struct {
-	in         string
-	spell      string
-	src        string
-	quality    float64
-	confidence float64
-}
-
+// cmdRun parses the "run" flags and processes the input.
 func cmdRun(args []string) (err error) {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
@@ -114,17 +85,17 @@ func cmdRun(args []string) (err error) {
 	if *format != "tsv" && *format != "json" && *format != "jsonl" {
 		return fmt.Errorf("run: -format must be tsv, json or jsonl, got %q", *format)
 	}
-	if *inPath != "-" && *outPath != "-" && samePath(*inPath, *outPath) {
+	if *inPath != "-" && *outPath != "-" && run.SamePath(*inPath, *outPath) {
 		return errors.New("run: -in and -out must be different files")
 	}
 
-	in, err := openIn(*inPath)
+	in, err := run.OpenIn(*inPath)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = in.Close() }()
 
-	out, closeOut, err := openOut(*outPath)
+	out, closeOut, err := run.OpenOut(*outPath)
 	if err != nil {
 		return err
 	}
@@ -134,7 +105,10 @@ func cmdRun(args []string) (err error) {
 		}
 	}()
 
-	resolvedDicts := resolveDictDir(*dictDir)
+	resolvedDicts, err := run.ResolveDictDir(*dictDir)
+	if err != nil {
+		return err
+	}
 	uni, err := dict.LoadWords(resolvedDicts, *minWord, *minCount)
 	if err != nil {
 		return err
@@ -156,17 +130,17 @@ func cmdRun(args []string) (err error) {
 	opts.ShortWordPenalty = *shortPen
 	opts.BigramBackoff = *backoff
 
-	cfg := runConfig{
-		col:         *col,
-		maxForms:    *maxForms,
-		maxVariants: *maxVariant,
-		minGain:     *minGain,
-		window:      *window,
-		score:       *score,
-		noAsis:      *noAsis,
-		rank:        *rank,
-		format:      *format,
-		quiet:       *quiet,
+	cfg := run.Config{
+		Col:         *col,
+		MaxForms:    *maxForms,
+		MaxVariants: *maxVariant,
+		MinGain:     *minGain,
+		Window:      *window,
+		Score:       *score,
+		NoAsis:      *noAsis,
+		Rank:        *rank,
+		Format:      *format,
+		Quiet:       *quiet,
 	}
 
 	if !*quiet {
@@ -189,57 +163,4 @@ func cmdRun(args []string) (err error) {
 		fmt.Fprintln(os.Stderr)
 	}
 	return nil
-}
-
-// resolveDictDir finds the shipped models when the default relative "dicts"
-// directory is not under the current working directory. This lets an unpacked
-// release archive work from any working directory: the models live next to
-// the executable instead.
-func resolveDictDir(dir string) string {
-	if dir != "dicts" {
-		return dir
-	}
-	if st, err := os.Stat(dir); err == nil && st.IsDir() {
-		return dir
-	}
-	if exe, err := os.Executable(); err == nil {
-		next := filepath.Join(filepath.Dir(exe), "dicts")
-		if st, err := os.Stat(next); err == nil && st.IsDir() {
-			return next
-		}
-	}
-	return dir
-}
-
-// samePath reports whether a and b name the same file, including through
-// symlinks or differently spelled relative paths.
-func samePath(a, b string) bool {
-	aa, errA := filepath.Abs(a)
-	bb, errB := filepath.Abs(b)
-	if errA == nil && errB == nil && filepath.Clean(aa) == filepath.Clean(bb) {
-		return true
-	}
-	ai, errA := os.Stat(a)
-	bi, errB := os.Stat(b)
-	return errA == nil && errB == nil && os.SameFile(ai, bi)
-}
-
-func openIn(path string) (io.ReadCloser, error) {
-	if path == "-" {
-		return io.NopCloser(os.Stdin), nil
-	}
-	// #nosec G304 -- path is an explicit CLI input flag.
-	return os.Open(path)
-}
-
-func openOut(path string) (io.Writer, func() error, error) {
-	if path == "-" {
-		return os.Stdout, func() error { return nil }, nil
-	}
-	// #nosec G304 -- path is an explicit CLI output flag.
-	f, err := os.Create(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	return f, f.Close, nil
 }

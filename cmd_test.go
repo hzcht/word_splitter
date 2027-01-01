@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/hzcht/word_splitter/internal/run"
 )
 
 func writeTestDict(t *testing.T) string {
@@ -35,6 +38,24 @@ func TestDispatch(t *testing.T) {
 	}
 	if err := dispatch([]string{"makedict"}); err == nil {
 		t.Error("makedict without flags should fail")
+	}
+}
+
+func TestUsageContainsFlags(t *testing.T) {
+	var buf bytes.Buffer
+	usage(&buf)
+	text := buf.String()
+	for _, flag := range []string{
+		"-in", "-out", "-dicts", "-col", "-max_variants", "-max_forms",
+		"-max_token", "-max_nodes", "-max_unknown", "-max_token_len",
+		"-max_words", "-word_penalty", "-short_word_penalty", "-min_gain",
+		"-window", "-bigram_backoff", "-score", "-rank", "-no_asis",
+		"-format", "-quiet", "-min_word", "-max_len", "-min_count",
+		"-workers",
+	} {
+		if !strings.Contains(text, flag) {
+			t.Errorf("usage() missing flag %q", flag)
+		}
 	}
 }
 
@@ -106,18 +127,18 @@ func TestOpenInOut(t *testing.T) {
 	if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	in, err := openIn(path)
+	in, err := run.OpenIn(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = in.Close()
-	if _, err := openIn(filepath.Join(dir, "missing")); err == nil {
+	if _, err := run.OpenIn(filepath.Join(dir, "missing")); err == nil {
 		t.Error("missing input should fail")
 	}
-	if _, err := openIn("-"); err != nil {
+	if _, err := run.OpenIn("-"); err != nil {
 		t.Errorf("stdin open: %v", err)
 	}
-	out, closeOut, err := openOut(filepath.Join(dir, "out.txt"))
+	out, closeOut, err := run.OpenOut(filepath.Join(dir, "out.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,16 +146,16 @@ func TestOpenInOut(t *testing.T) {
 	if err := closeOut(); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := openOut(filepath.Join(dir, "missing", "out.txt")); err == nil {
+	if _, _, err := run.OpenOut(filepath.Join(dir, "missing", "out.txt")); err == nil {
 		t.Error("output in a missing directory should fail")
 	}
-	if out, closeOut, err := openOut("-"); err != nil || out == nil || closeOut() != nil {
+	if out, closeOut, err := run.OpenOut("-"); err != nil || out == nil || closeOut() != nil {
 		t.Errorf("stdout open: out=%v err=%v", out, err)
 	}
 }
 
 func TestAppendRow(t *testing.T) {
-	r := row{in: "a", spell: "b c", src: srcSplit, quality: -1.2345, confidence: 0.5}
+	r := run.Row{In: "a", Spell: "b c", Src: run.SrcSplit, Quality: -1.2345, Confidence: 0.5}
 	plain := string(appendRow(nil, r, false))
 	if plain != "a\tb c\tsplit\n" {
 		t.Fatalf("plain row = %q", plain)
@@ -146,7 +167,7 @@ func TestAppendRow(t *testing.T) {
 }
 
 func TestAppendJSONRow(t *testing.T) {
-	r := row{in: "a", spell: "b c", src: srcSplit, quality: -1.2345, confidence: 0.5}
+	r := run.Row{In: "a", Spell: "b c", Src: run.SrcSplit, Quality: -1.2345, Confidence: 0.5}
 	plain := string(appendJSONRow(nil, r, false))
 	if plain != "{\"input\":\"a\",\"spell\":\"b c\",\"source\":\"split\"}\n" {
 		t.Fatalf("plain JSON row = %q", plain)
@@ -187,39 +208,39 @@ func TestCmdRunJSONFormat(t *testing.T) {
 }
 
 func TestCompareRowsAndConfidence(t *testing.T) {
-	rows := []row{
-		{spell: "b", quality: -1},
-		{spell: "a", quality: -1},
+	rows := []run.Row{
+		{Spell: "b", Quality: -1},
+		{Spell: "a", Quality: -1},
 	}
 	rows[0], rows[1] = rows[1], rows[0]
-	if compareRows(row{quality: 1}, row{quality: 0}) >= 0 {
+	if run.CompareRows(run.Row{Quality: 1}, run.Row{Quality: 0}) >= 0 {
 		t.Error("higher quality must sort first")
 	}
-	if compareRows(row{spell: "a b", quality: 1}, row{spell: "c", quality: 1}) <= 0 {
+	if run.CompareRows(run.Row{Spell: "a b", Quality: 1}, run.Row{Spell: "c", Quality: 1}) <= 0 {
 		t.Error("fewer words must sort first on a tie")
 	}
-	if compareRows(row{spell: "b", quality: 1}, row{spell: "a", quality: 1}) <= 0 {
+	if run.CompareRows(run.Row{Spell: "b", Quality: 1}, run.Row{Spell: "a", Quality: 1}) <= 0 {
 		t.Error("lexicographic tie-break failed")
 	}
-	assignConfidence(nil)
-	assignConfidence(rows)
-	if rows[0].confidence <= 0 || rows[1].confidence <= 0 {
+	run.AssignConfidence(nil)
+	run.AssignConfidence(rows)
+	if rows[0].Confidence <= 0 || rows[1].Confidence <= 0 {
 		t.Errorf("confidence not positive: %+v", rows)
 	}
 }
 
 func TestProcessLineRankAndNoAsis(t *testing.T) {
 	seg := newTestSegmenter(t)
-	cfg := defaultRunConfig()
-	cfg.rank = "quality"
-	rows, _ := processLine("newyork", seg, cfg)
-	if len(rows) == 0 || rows[0].spell != "new york" {
+	cfg := run.DefaultConfig()
+	cfg.Rank = "quality"
+	rows, _ := run.ProcessLine("newyork", seg, cfg)
+	if len(rows) == 0 || rows[0].Spell != "new york" {
 		t.Fatalf("rank quality first = %v", spells(rows))
 	}
-	cfg.noAsis = true
-	rows, _ = processLine("newyork", seg, cfg)
+	cfg.NoAsis = true
+	rows, _ = run.ProcessLine("newyork", seg, cfg)
 	for _, r := range rows {
-		if r.src == srcAsIs || r.spell == "newyork" {
+		if r.Src == run.SrcAsIs || r.Spell == "newyork" {
 			t.Errorf("no_asis emitted %+v", r)
 		}
 	}

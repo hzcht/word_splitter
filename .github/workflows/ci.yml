@@ -28,6 +28,22 @@ jobs:
       - name: Test
         run: go test ./... -count=1
 
+  go121:
+    name: Go 1.21 compatibility
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.21.x"
+          cache: true
+      - name: Verify modules
+        run: go mod verify
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: GOTOOLCHAIN=local go test ./... -count=1
+
   quality:
     runs-on: ubuntu-latest
     steps:
@@ -57,6 +73,17 @@ jobs:
         run: |
           go install github.com/securego/gosec/v2/cmd/gosec@latest
           gosec ./...
+
+      - name: Coverage report
+        run: go tool cover -func=coverage.out
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v4
+        with:
+          file: coverage.out
+          flags: unittests
+          name: codecov-report
+          fail-on-error: false
 
       - name: Upload coverage
         uses: actions/upload-artifact@v4

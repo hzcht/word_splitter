@@ -6,6 +6,8 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/hzcht/word_splitter.svg)](https://pkg.go.dev/github.com/hzcht/word_splitter)
 [![Go Report Card](https://goreportcard.com/badge/github.com/hzcht/word_splitter)](https://goreportcard.com/report/github.com/hzcht/word_splitter)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/hzcht/word_splitter.svg)](https://github.com/hzcht/word_splitter/releases)
+[![Codecov](https://codecov.io/gh/hzcht/word_splitter/branch/main/graph/badge.svg)](https://codecov.io/gh/hzcht/word_splitter)
 
 **Pure-Go spell splitter that turns `newyork`, `ku-ra` and `0-apr-credit-card`
 into ranked, human-readable word forms.**
@@ -60,6 +62,33 @@ go install github.com/hzcht/word_splitter@latest   # installs as word_splitter
 
 The shipped models in `dicts/` are loaded relative to the working directory by
 default; pass `-dicts /path/to/dicts` when the binary lives elsewhere.
+
+### Go library
+
+The same engine is available as a Go package via [`pkg.go.dev`](https://pkg.go.dev/github.com/hzcht/word_splitter/pkg/wordsplitter):
+
+```sh
+go get github.com/hzcht/word_splitter/pkg/wordsplitter
+```
+
+```go
+import "github.com/hzcht/word_splitter/pkg/wordsplitter"
+
+sp, err := wordsplitter.New("dicts")
+if err != nil {
+    log.Fatal(err)
+}
+results, _ := sp.Split("newyork")
+for _, r := range results {
+    fmt.Printf("%-16s %-8s q=%.3f c=%.3f\n",
+        r.Spell, r.Source, r.Quality, r.Confidence)
+}
+```
+
+Options tune the model (`WithMaxVariants`, `WithWordPenalty`,
+`WithShortWordPenalty`, `WithBigramBackoff`, …). `SplitColumn` extracts a
+tab-separated field before splitting. The package is safe for concurrent use
+once constructed.
 
 ## Quick start
 

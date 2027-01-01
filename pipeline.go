@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/hzcht/word_splitter/internal/dict"
+	"github.com/hzcht/word_splitter/internal/run"
 	"github.com/hzcht/word_splitter/internal/segment"
 )
 
@@ -19,7 +20,7 @@ type counters struct {
 	skipped int64
 }
 
-func runPipeline(in io.Reader, out io.Writer, seg *segment.Segmenter, cfg runConfig, workers int) (counters, error) {
+func runPipeline(in io.Reader, out io.Writer, seg *segment.Segmenter, cfg run.Config, workers int) (counters, error) {
 	if workers < 1 {
 		workers = 1
 	}
@@ -30,7 +31,7 @@ func runPipeline(in io.Reader, out io.Writer, seg *segment.Segmenter, cfg runCon
 	}
 	type result struct {
 		n       int64
-		rows    []row
+		rows    []run.Row
 		skipped bool
 	}
 
@@ -43,7 +44,7 @@ func runPipeline(in io.Reader, out io.Writer, seg *segment.Segmenter, cfg runCon
 		go func() {
 			defer wg.Done()
 			for j := range jobs {
-				rows, skipped := processLine(j.line, seg, cfg)
+				rows, skipped := run.ProcessLine(j.line, seg, cfg)
 				results <- result{n: j.n, rows: rows, skipped: skipped}
 			}
 		}()
@@ -86,10 +87,10 @@ func runPipeline(in io.Reader, out io.Writer, seg *segment.Segmenter, cfg runCon
 					continue
 				}
 				for _, row := range r.rows {
-					if cfg.format == "json" || cfg.format == "jsonl" {
-						line = appendJSONRow(line[:0], row, cfg.score)
+					if cfg.Format == "json" || cfg.Format == "jsonl" {
+						line = appendJSONRow(line[:0], row, cfg.Score)
 					} else {
-						line = appendRow(line[:0], row, cfg.score)
+						line = appendRow(line[:0], row, cfg.Score)
 					}
 					if _, werr := w.Write(line); werr != nil {
 						err = werr
@@ -101,7 +102,7 @@ func runPipeline(in io.Reader, out io.Writer, seg *segment.Segmenter, cfg runCon
 					continue
 				}
 				if c.lines%100000 == 0 {
-					if !cfg.quiet {
+					if !cfg.Quiet {
 						fmt.Fprintf(os.Stderr, "spell_splitter: %d lines\n", c.lines)
 					}
 					flush()
@@ -136,17 +137,17 @@ func runPipeline(in io.Reader, out io.Writer, seg *segment.Segmenter, cfg runCon
 
 // appendRow renders one TSV row into dst. The optional quality and confidence
 // columns are appended when -score is set.
-func appendRow(dst []byte, r row, withScore bool) []byte {
-	dst = append(dst, r.in...)
+func appendRow(dst []byte, r run.Row, withScore bool) []byte {
+	dst = append(dst, r.In...)
 	dst = append(dst, '\t')
-	dst = append(dst, r.spell...)
+	dst = append(dst, r.Spell...)
 	dst = append(dst, '\t')
-	dst = append(dst, r.src...)
+	dst = append(dst, r.Src...)
 	if withScore {
 		dst = append(dst, '\t')
-		dst = strconv.AppendFloat(dst, r.quality, 'f', 3, 64)
+		dst = strconv.AppendFloat(dst, r.Quality, 'f', 3, 64)
 		dst = append(dst, '\t')
-		dst = strconv.AppendFloat(dst, r.confidence, 'f', 4, 64)
+		dst = strconv.AppendFloat(dst, r.Confidence, 'f', 4, 64)
 	}
 	return append(dst, '\n')
 }
@@ -167,18 +168,18 @@ type jsonScoredRow struct {
 
 // appendJSONRow renders one JSON Lines record. The scored variant carries the
 // quality/confidence fields; the plain variant carries only the TSV columns.
-func appendJSONRow(dst []byte, r row, withScore bool) []byte {
+func appendJSONRow(dst []byte, r run.Row, withScore bool) []byte {
 	var (
 		b   []byte
 		err error
 	)
 	if withScore {
 		b, err = json.Marshal(jsonScoredRow{
-			Input: r.in, Spell: r.spell, Source: r.src,
-			Quality: r.quality, Confidence: r.confidence,
+			Input: r.In, Spell: r.Spell, Source: r.Src,
+			Quality: r.Quality, Confidence: r.Confidence,
 		})
 	} else {
-		b, err = json.Marshal(jsonRow{Input: r.in, Spell: r.spell, Source: r.src})
+		b, err = json.Marshal(jsonRow{Input: r.In, Spell: r.Spell, Source: r.Src})
 	}
 	if err != nil {
 		return append(dst, '\n')

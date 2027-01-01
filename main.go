@@ -14,6 +14,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 )
@@ -32,8 +33,8 @@ func main() {
 	}
 }
 
-func usage() {
-	fmt.Fprint(os.Stderr, `usage: spell_splitter <command> [flags]
+func usage(w io.Writer) {
+	fmt.Fprint(w, `usage: spell_splitter <command> [flags]
 
 commands:
   run           split spells into word forms (default command)
@@ -75,7 +76,7 @@ with -score: input, spell, source, quality, confidence
 
 func dispatch(args []string) error {
 	if len(args) == 0 {
-		usage()
+		usage(os.Stderr)
 		return fmt.Errorf("no command given")
 	}
 	switch cmd := args[0]; cmd {
@@ -86,7 +87,7 @@ func dispatch(args []string) error {
 	case "makebigrams":
 		return cmdMakeBigrams(args[1:])
 	case "help", "-h", "--help":
-		usage()
+		usage(os.Stderr)
 		return nil
 	case "version", "-version", "--version":
 		_, err := fmt.Fprintf(os.Stdout, "spell_splitter %s\n", version)
@@ -96,7 +97,7 @@ func dispatch(args []string) error {
 		if strings.HasPrefix(cmd, "-") {
 			return cmdRun(args)
 		}
-		usage()
+		usage(os.Stderr)
 		return fmt.Errorf("unknown command %q", cmd)
 	}
 }

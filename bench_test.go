@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/hzcht/word_splitter/internal/dict"
+	"github.com/hzcht/word_splitter/internal/run"
 	"github.com/hzcht/word_splitter/internal/segment"
 )
 
@@ -42,12 +43,12 @@ func loadBenchSeg(b *testing.B) (*segment.Segmenter, []string) {
 
 func BenchmarkProcessLine(b *testing.B) {
 	seg, lines := loadBenchSeg(b)
-	cfg := defaultRunConfig()
+	cfg := run.DefaultConfig()
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		for _, l := range lines {
-			processLine(l, seg, cfg)
+			run.ProcessLine(l, seg, cfg)
 		}
 	}
 }

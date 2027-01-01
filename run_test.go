@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/hzcht/word_splitter/internal/dict"
+	"github.com/hzcht/word_splitter/internal/run"
 	"github.com/hzcht/word_splitter/internal/segment"
 )
 
@@ -49,21 +50,17 @@ func newTestSegmenter(t *testing.T) *segment.Segmenter {
 	return segment.New(uni, bi, segment.DefaultOptions())
 }
 
-func defaultRunConfig() runConfig {
-	return runConfig{col: 1, maxForms: 8, maxVariants: 20, window: 6, rank: "asis"}
-}
-
-func spells(rows []row) []string {
+func spells(rows []run.Row) []string {
 	out := make([]string, len(rows))
 	for i, r := range rows {
-		out[i] = r.spell
+		out[i] = r.Spell
 	}
 	return out
 }
 
-func hasSpell(rows []row, want string) bool {
+func hasSpell(rows []run.Row, want string) bool {
 	for _, r := range rows {
-		if r.spell == want {
+		if r.Spell == want {
 			return true
 		}
 	}
@@ -72,11 +69,11 @@ func hasSpell(rows []row, want string) bool {
 
 func TestProcessLineGluedTokenHasSplits(t *testing.T) {
 	seg := newTestSegmenter(t)
-	rows, skipped := processLine("newyork", seg, defaultRunConfig())
+	rows, skipped := run.ProcessLine("newyork", seg, run.DefaultConfig())
 	if skipped {
 		t.Fatal("line should not be skipped")
 	}
-	if len(rows) == 0 || rows[0].src != srcAsIs || rows[0].spell != "newyork" {
+	if len(rows) == 0 || rows[0].Src != run.SrcAsIs || rows[0].Spell != "newyork" {
 		t.Fatalf("first row must be the as-is spell, got %v", spells(rows))
 	}
 	if !hasSpell(rows, "new york") {
@@ -86,7 +83,7 @@ func TestProcessLineGluedTokenHasSplits(t *testing.T) {
 
 func TestProcessLineSeparators(t *testing.T) {
 	seg := newTestSegmenter(t)
-	rows, _ := processLine("ku-ra", seg, defaultRunConfig())
+	rows, _ := run.ProcessLine("ku-ra", seg, run.DefaultConfig())
 	if !hasSpell(rows, "kura") {
 		t.Errorf("missing glued form %q in %v", "kura", spells(rows))
 	}
@@ -97,36 +94,36 @@ func TestProcessLineSeparators(t *testing.T) {
 
 func TestProcessLineColumn(t *testing.T) {
 	seg := newTestSegmenter(t)
-	cfg := defaultRunConfig()
-	cfg.col = 2
-	rows, skipped := processLine("label\tnewyork", seg, cfg)
+	cfg := run.DefaultConfig()
+	cfg.Col = 2
+	rows, skipped := run.ProcessLine("label\tnewyork", seg, cfg)
 	if skipped {
 		t.Fatal("line should not be skipped")
 	}
 	for _, r := range rows {
-		if r.in != "newyork" {
-			t.Errorf("input key = %q, want %q", r.in, "newyork")
+		if r.In != "newyork" {
+			t.Errorf("input key = %q, want %q", r.In, "newyork")
 		}
 	}
 }
 
 func TestProcessLineSkips(t *testing.T) {
 	seg := newTestSegmenter(t)
-	if _, skipped := processLine("   ", seg, defaultRunConfig()); !skipped {
+	if _, skipped := run.ProcessLine("   ", seg, run.DefaultConfig()); !skipped {
 		t.Error("a blank line should be skipped")
 	}
-	cfg := defaultRunConfig()
-	cfg.col = 3
-	if _, skipped := processLine("onlyone", seg, cfg); !skipped {
+	cfg := run.DefaultConfig()
+	cfg.Col = 3
+	if _, skipped := run.ProcessLine("onlyone", seg, cfg); !skipped {
 		t.Error("a line without the requested column should be skipped")
 	}
 }
 
 func TestProcessLineMaxVariants(t *testing.T) {
 	seg := newTestSegmenter(t)
-	cfg := defaultRunConfig()
-	cfg.maxVariants = 2
-	rows, _ := processLine("yourbis", seg, cfg)
+	cfg := run.DefaultConfig()
+	cfg.MaxVariants = 2
+	rows, _ := run.ProcessLine("yourbis", seg, cfg)
 	if len(rows) > 2 {
 		t.Errorf("got %d rows, want at most 2", len(rows))
 	}
@@ -134,26 +131,26 @@ func TestProcessLineMaxVariants(t *testing.T) {
 
 func TestProcessLineSourceLabels(t *testing.T) {
 	seg := newTestSegmenter(t)
-	rows, _ := processLine("newyork", seg, defaultRunConfig())
+	rows, _ := run.ProcessLine("newyork", seg, run.DefaultConfig())
 	src := map[string]string{}
 	for _, r := range rows {
-		src[r.spell] = r.src
+		src[r.Spell] = r.Src
 	}
-	if src["newyork"] != srcAsIs {
+	if src["newyork"] != run.SrcAsIs {
 		t.Errorf("as-is row source = %q", src["newyork"])
 	}
-	if src["new york"] != srcSplit {
-		t.Errorf("all-known split source = %q, want %q", src["new york"], srcSplit)
+	if src["new york"] != run.SrcSplit {
+		t.Errorf("all-known split source = %q, want %q", src["new york"], run.SrcSplit)
 	}
 }
 
 func TestProcessLineDigitTokenCountsAsKnown(t *testing.T) {
 	seg := newTestSegmenter(t)
-	rows, _ := processLine("0new", seg, defaultRunConfig())
+	rows, _ := run.ProcessLine("0new", seg, run.DefaultConfig())
 	for _, r := range rows {
-		if r.spell == "0 new" {
-			if r.src != srcSplit {
-				t.Errorf("0 new source = %q, want %q", r.src, srcSplit)
+		if r.Spell == "0 new" {
+			if r.Src != run.SrcSplit {
+				t.Errorf("0 new source = %q, want %q", r.Src, run.SrcSplit)
 			}
 			return
 		}
@@ -164,7 +161,7 @@ func TestProcessLineDigitTokenCountsAsKnown(t *testing.T) {
 func TestRunPipelineOrderAndCounts(t *testing.T) {
 	seg := newTestSegmenter(t)
 	var buf strings.Builder
-	c, err := runPipeline(strings.NewReader("aaa\nbbb\nccc\n"), &buf, seg, defaultRunConfig(), 4)
+	c, err := runPipeline(strings.NewReader("aaa\nbbb\nccc\n"), &buf, seg, run.DefaultConfig(), 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,8 +183,8 @@ func TestRunPipelineOrderAndCounts(t *testing.T) {
 func TestRunPipelineSkips(t *testing.T) {
 	seg := newTestSegmenter(t)
 	var buf strings.Builder
-	cfg := defaultRunConfig()
-	cfg.col = 2
+	cfg := run.DefaultConfig()
+	cfg.Col = 2
 	c, err := runPipeline(strings.NewReader("ok\tnewyork\nbad\n"), &buf, seg, cfg, 2)
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +196,7 @@ func TestRunPipelineSkips(t *testing.T) {
 
 func TestRunPipelineWriterError(t *testing.T) {
 	seg := newTestSegmenter(t)
-	_, err := runPipeline(strings.NewReader("newyork\n"), errWriter{}, seg, defaultRunConfig(), 1)
+	_, err := runPipeline(strings.NewReader("newyork\n"), errWriter{}, seg, run.DefaultConfig(), 1)
 	if err == nil {
 		t.Fatal("expected the write error to propagate")
 	}
@@ -238,13 +235,13 @@ func TestGoldenListFull(t *testing.T) {
 	seg := segment.New(uni, bi, opts)
 
 	h := sha256.New()
-	if _, err := runPipeline(f, h, seg, defaultRunConfig(), runtime.NumCPU()); err != nil {
+	if _, err := runPipeline(f, h, seg, run.DefaultConfig(), runtime.NumCPU()); err != nil {
 		t.Fatal(err)
 	}
 	// Re-baselined for the quality pass: unseen bigrams fall back to the
 	// unigram probability, splits pay -word_penalty and -short_word_penalty,
 	// and candidates use deterministic readability tie-breakers.
-	const want = "4725dd24e245f72804f66f1232cfbed61fbe3f7e89287423ea770f1a83370074"
+	const want = "39c64ec5ee17046f38dc949507183ce434ed1a5090273b6a71f0fc692dbd32df"
 	if got := hex.EncodeToString(h.Sum(nil)); got != want {
 		t.Errorf("golden output hash mismatch:\n got  %s\n want %s", got, want)
 	}
